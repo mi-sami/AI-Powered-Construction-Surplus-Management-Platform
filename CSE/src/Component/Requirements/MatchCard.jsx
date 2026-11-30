@@ -92,7 +92,9 @@ const MatchCard = ({ item, isTopPick = false }) => {
       <button
         type="button"
         onClick={() => navigate(`/product/${item.id || item._id}`)}
-        className="px-6 py-2.5 text-xs font-bold tracking-wider rounded-full bg-[#4f5bd5] hover:bg-[#3f4bc2] text-white shadow-md shadow-[#4f5bd5]/25 transition-all cursor-pointer"
+
+        className="px-6 py-2.5 text-xs font-bold tracking-wider rounded-full bg-gradient-to-r from-[#5b21b6] via-[#7c3aed] to-[#9333ea] hover:from-[#4c1d95] hover:to-[#7e22ce] text-white shadow-md shadow-[#4f5bd5]/25 transition-all cursor-pointer"
+
       >
         {t("requirementsPage.card.viewAndOrder")}
       </button>

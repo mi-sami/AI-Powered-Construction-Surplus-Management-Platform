@@ -134,7 +134,7 @@ const ProductDetailsPage = () => {
           <button
             type="button"
             onClick={() => navigate("/search")}
-            className="text-xs font-semibold text-[#008ba9] hover:underline mb-2 inline-block cursor-pointer"
+            className="text-xs font-semibold text-purple-600 hover:underline mb-2 inline-block cursor-pointer"
           >
             {t("productDetails.backToSearch")}
           </button>
