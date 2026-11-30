@@ -172,7 +172,9 @@ const RequirementForm = ({
           <button
             type="submit"
             disabled={aiLoading}
+
             className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-bold tracking-wider rounded-full bg-gradient-to-r from-[#5b21b6] via-[#7c3aed] to-[#9333ea] hover:from-[#4c1d95] hover:to-[#7e22ce] text-white shadow-md shadow-[#4f5bd5]/25 transition-all cursor-pointer disabled:opacity-60"
+
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>
