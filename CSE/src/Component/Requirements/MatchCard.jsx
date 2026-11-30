@@ -1,14 +1,18 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Sparkles } from "lucide-react";
 
-const MatchCard = ({ item }) => {
+const MatchCard = ({ item, isTopPick = false }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { matchPercentage, breakdown } = item;
+  const { matchPercentage, breakdown, aiReason } = item;
 
   const progressBars = [
-    { label: t("requirementsPage.card.materialType"), matched: breakdown.productType },
+    {
+      label: t("requirementsPage.card.materialType"),
+      matched: breakdown.productType,
+    },
     { label: t("requirementsPage.card.quantity"), matched: breakdown.quantity },
     { label: t("requirementsPage.card.price"), matched: breakdown.price },
     { label: t("requirementsPage.card.location"), matched: breakdown.location },
@@ -19,13 +23,27 @@ const MatchCard = ({ item }) => {
     : "";
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200/80 p-6 shadow-sm">
-      {/* Top Header: Title, Subtitle & Integer Match Percentage */}
-      <div className="flex items-start justify-between gap-4 mb-4">
+    <div
+      className={`bg-white rounded-lg p-6 shadow-sm transition-all ${
+        isTopPick
+          ? "border-2 border-purple-500/70 ring-2 ring-purple-100"
+          : "border border-gray-200/80"
+      }`}
+    >
+      {/* Top Header */}
+      <div className="flex items-start justify-between gap-4 mb-3">
         <div>
-          <h3 className="text-base font-bold text-gray-900">{item.title}</h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-base font-bold text-gray-900">{item.title}</h3>
+            {isTopPick && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
+                <Sparkles className="w-3 h-3 text-purple-600" /> AI Top Pick
+              </span>
+            )}
+          </div>
           <p className="text-xs text-gray-500 mt-0.5">
-            {item.quantity} {translatedUnit} • ৳{item.pricePerUnit}/{translatedUnit} •{" "}
+            {item.quantity} {translatedUnit} • ৳{item.pricePerUnit}/
+            {translatedUnit} •{" "}
             {item.location || t("requirementsPage.card.locationNA")}
           </p>
         </div>
@@ -39,6 +57,14 @@ const MatchCard = ({ item }) => {
           </p>
         </div>
       </div>
+
+      {/* Zhipu AI Insight Box */}
+      {aiReason && (
+        <div className="mb-4 px-3.5 py-2 rounded-lg bg-purple-50/80 border border-purple-200/70 text-xs text-purple-950 flex items-start gap-2">
+          <Sparkles className="w-3.5 h-3.5 text-purple-600 shrink-0 mt-0.5" />
+          <span>{aiReason}</span>
+        </div>
+      )}
 
       {/* 4 Progress Bars Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 mb-5">
@@ -65,8 +91,8 @@ const MatchCard = ({ item }) => {
       {/* Action Button */}
       <button
         type="button"
-        onClick={() => navigate(`/product/${item.id}`)}
-        className="px-6 py-2.5 text-xs font-bold tracking-wider rounded-full bg-[#4f5bd5] hover:bg-[#3f4bc2] text-white shadow-md shadow-[#4f5bd5]/25 transition-all cursor-pointer disabled:opacity-50"
+        onClick={() => navigate(`/product/${item.id || item._id}`)}
+        className="px-6 py-2.5 text-xs font-bold tracking-wider rounded-full bg-[#4f5bd5] hover:bg-[#3f4bc2] text-white shadow-md shadow-[#4f5bd5]/25 transition-all cursor-pointer"
       >
         {t("requirementsPage.card.viewAndOrder")}
       </button>
