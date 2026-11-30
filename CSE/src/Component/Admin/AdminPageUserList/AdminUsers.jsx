@@ -15,7 +15,14 @@ import {
   XCircle,
 } from "lucide-react";
 import { handleApiAction } from "../../../Utils/ApiHandler";
-const AdminUsers = ({ users = [], setUsers, loading }) => {
+
+const AdminUsers = ({
+  users = [],
+  setUsers,
+  listings = [],
+  setListings,
+  loading,
+}) => {
   const [roleFilter, setRoleFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedUserId, setSelectedUserId] = useState(null);
@@ -31,7 +38,8 @@ const AdminUsers = ({ users = [], setUsers, loading }) => {
         roleFilter === "all" ||
         (roleFilter === "company" && accType === "company") ||
         (roleFilter === "individual" && accType === "individual") ||
-        (roleFilter === "suspended" && (u.isSuspended || status === "suspended"));
+        (roleFilter === "suspended" &&
+          (u.isSuspended || status === "suspended"));
 
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
@@ -78,11 +86,13 @@ const AdminUsers = ({ users = [], setUsers, loading }) => {
       targetUser.isSuspended || targetUser.status === "suspended";
     const nextSuspended = !currentlySuspended;
     const nextStatus = nextSuspended ? "suspended" : "approved";
+    const nextListingStatus = nextSuspended ? "suspended" : "available";
 
     setActionLoading(true);
     setToastMessage("");
 
     try {
+      // ১. ইউজারের স্ট্যাটাস আপডেট
       await handleApiAction({
         action: "EDIT",
         target: "users",
@@ -93,6 +103,43 @@ const AdminUsers = ({ users = [], setUsers, loading }) => {
         },
       });
 
+      // ২. ওই ইউজারের সব লিস্টিং খুঁজে বের করে হাইড বা পুনরায় লাইভ করা
+      const userListings = listings.filter(
+        (item) => String(item.sellerId) === String(userId)
+      );
+
+      if (userListings.length > 0) {
+        await Promise.all(
+          userListings.map((item) =>
+            handleApiAction({
+              action: "EDIT",
+              target: "listings",
+              payload: {
+                id: item.id || item._id,
+                status: nextListingStatus,
+                isHiddenBySuspension: nextSuspended,
+              },
+            })
+          )
+        );
+
+        // লোকাল listings স্টেট আপডেট
+        if (setListings) {
+          setListings((prev) =>
+            prev.map((item) =>
+              String(item.sellerId) === String(userId)
+                ? {
+                    ...item,
+                    status: nextListingStatus,
+                    isHiddenBySuspension: nextSuspended,
+                  }
+                : item
+            )
+          );
+        }
+      }
+
+      // ৩. লোকাল users স্টেট আপডেট
       setUsers((prev) =>
         prev.map((u) =>
           String(u.id || u._id) === String(userId)
@@ -103,8 +150,8 @@ const AdminUsers = ({ users = [], setUsers, loading }) => {
 
       setToastMessage(
         nextSuspended
-          ? `${targetUser.name}'s account has been suspended.`
-          : `${targetUser.name}'s account has been re-activated.`
+          ? `${targetUser.name} suspended and ${userListings.length} listing(s) hidden.`
+          : `${targetUser.name} activated and ${userListings.length} listing(s) restored.`
       );
     } catch (err) {
       console.error("Failed to update user status:", err);

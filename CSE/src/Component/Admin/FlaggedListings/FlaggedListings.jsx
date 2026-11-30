@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from "react";
 import { handleApiAction } from "../../../Utils/ApiHandler";
 
-const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
+const FlaggedListings = ({
+  flaggedItems,
+  setFlaggedItems,
+  listings = [],
+  setListings,
+  setUsers,
+  loading,
+}) => {
   const [selectedItem, setSelectedItem] = useState(null);
   const [actionMessage, setActionMessage] = useState("");
+  const [actionLoading, setActionLoading] = useState(false);
 
   useEffect(() => {
     if (flaggedItems.length > 0 && !selectedItem) {
@@ -36,7 +44,10 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
 
   const handleModerationAction = async (actionType) => {
     if (!selectedItem) return;
+    setActionLoading(true);
     setActionMessage("");
+
+    let hiddenCount = 0;
 
     try {
       if (selectedItem.type === "listing") {
@@ -51,6 +62,16 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
               reviewStatus: "Closed",
             },
           });
+
+          if (setListings) {
+            setListings((prev) =>
+              prev.map((l) =>
+                String(l.id || l._id) === String(selectedItem.id)
+                  ? { ...l, status: "available", isSuspicious: false }
+                  : l
+              )
+            );
+          }
         } else if (actionType === "reject") {
           await handleApiAction({
             action: "EDIT",
@@ -62,6 +83,16 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
               reviewStatus: "Closed",
             },
           });
+
+          if (setListings) {
+            setListings((prev) =>
+              prev.map((l) =>
+                String(l.id || l._id) === String(selectedItem.id)
+                  ? { ...l, status: "rejected", isSuspicious: true }
+                  : l
+              )
+            );
+          }
         }
       }
 
@@ -78,6 +109,7 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
       }
 
       if (actionType === "suspend" && selectedItem.sellerId) {
+        // ১. সেলার অ্যাকাউন্ট সাসপেন্ড করা
         await handleApiAction({
           action: "EDIT",
           target: "users",
@@ -87,9 +119,64 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
             status: "suspended",
           },
         });
+
+        if (setUsers) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              String(u.id || u._id) === String(selectedItem.sellerId)
+                ? { ...u, isSuspended: true, status: "suspended" }
+                : u
+            )
+          );
+        }
+
+        // ২. ওই সেলারের সব লিস্টিং খুঁজে বের করে হাইড করা
+        const sourceListings =
+          listings.length > 0
+            ? listings
+            : await handleApiAction({ action: "GET", target: "listings" });
+
+        if (Array.isArray(sourceListings)) {
+          const sellerListings = sourceListings.filter(
+            (l) => String(l.sellerId) === String(selectedItem.sellerId)
+          );
+          hiddenCount = sellerListings.length;
+
+          if (sellerListings.length > 0) {
+            await Promise.all(
+              sellerListings.map((l) =>
+                handleApiAction({
+                  action: "EDIT",
+                  target: "listings",
+                  payload: {
+                    id: l.id || l._id,
+                    status: "suspended",
+                    isHiddenBySuspension: true,
+                  },
+                })
+              )
+            );
+
+            if (setListings) {
+              setListings((prev) =>
+                prev.map((l) =>
+                  String(l.sellerId) === String(selectedItem.sellerId)
+                    ? {
+                        ...l,
+                        status: "suspended",
+                        isHiddenBySuspension: true,
+                      }
+                    : l
+                )
+              );
+            }
+          }
+        }
       }
     } catch (err) {
       console.warn("API update skipped or item is mock:", err);
+    } finally {
+      setActionLoading(false);
     }
 
     const updatedList = flaggedItems.map((item) =>
@@ -103,7 +190,7 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
       false_positive: "Marked as false positive and closed.",
       reject: "Listing rejected and removed from marketplace.",
       warn: "Warning notice sent to seller.",
-      suspend: "Seller account has been suspended.",
+      suspend: `Seller account suspended and ${hiddenCount} listing(s) hidden.`,
     };
     setActionMessage(labels[actionType] || "Action completed.");
   };
@@ -237,34 +324,39 @@ const FlaggedListings = ({ flaggedItems, setFlaggedItems, loading }) => {
 
             <div className="mt-5 space-y-2.5">
               <button
+                disabled={actionLoading}
                 onClick={() => handleModerationAction("approve")}
-                className="w-full py-2.5 px-4 rounded-md bg-[#b34200] hover:bg-[#993800] text-white text-xs font-bold transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-md bg-[#b34200] hover:bg-[#993800] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 Approve listing
               </button>
               <button
+                disabled={actionLoading}
                 onClick={() => handleModerationAction("false_positive")}
-                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 text-xs font-bold transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 Mark as false positive
               </button>
               <button
+                disabled={actionLoading}
                 onClick={() => handleModerationAction("reject")}
-                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 text-xs font-bold transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 Reject and remove
               </button>
               <button
+                disabled={actionLoading}
                 onClick={() => handleModerationAction("warn")}
-                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 text-xs font-bold transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 Warn seller
               </button>
               <button
+                disabled={actionLoading}
                 onClick={() => handleModerationAction("suspend")}
-                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-red-50 text-gray-900 hover:text-red-700 border border-gray-400 text-xs font-bold transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-md bg-white hover:bg-red-50 text-gray-900 hover:text-red-700 border border-gray-400 text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
-                Suspend account
+                {actionLoading ? "Processing..." : "Suspend account"}
               </button>
             </div>
           </div>

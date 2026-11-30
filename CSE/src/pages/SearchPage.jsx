@@ -29,6 +29,7 @@ const SearchPage = () => {
     dispatch(fetchListings());
   }, [dispatch]);
 
+  
   const handleApplyFilters = () => {
     setAppliedFilters(filters);
   };

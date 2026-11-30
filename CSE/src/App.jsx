@@ -27,13 +27,24 @@ import AdminListings from "./Component/Admin/AdminPageListing/AdminListings";
 import AdminReports from "./Component/Admin/AdminReports/AdminReports";
 import AdminSettings from "./Component/Admin/AdminSettings/AdminSettings";
 
-// Outlet context থেকে প্রপস পাস করার ব্রিজ কম্পোনেন্টসমূহ
+// ১. এখানে FlaggedListings কল করা হয়েছে এবং নতুন প্রপস পাস করা হয়েছে
 const FlaggedRoute = () => {
-  const { flaggedItems, setFlaggedItems, loading } = useOutletContext();
+  const {
+    flaggedItems,
+    setFlaggedItems,
+    listings,
+    setListings,
+    setUsers,
+    loading,
+  } = useOutletContext();
+
   return (
     <FlaggedListings
       flaggedItems={flaggedItems}
       setFlaggedItems={setFlaggedItems}
+      listings={listings}
+      setListings={setListings}
+      setUsers={setUsers}
       loading={loading}
     />
   );
@@ -44,9 +55,18 @@ const ApprovalsRoute = () => {
   return <UserApprovals users={users} setUsers={setUsers} loading={loading} />;
 };
 
+// ২. এখানে AdminUsers কল করা হয়েছে এবং listings ও setListings পাস করা হয়েছে
 const UsersRoute = () => {
-  const { users, setUsers, loading } = useOutletContext();
-  return <AdminUsers users={users} setUsers={setUsers} loading={loading} />;
+  const { users, setUsers, listings, setListings, loading } = useOutletContext();
+  return (
+    <AdminUsers
+      users={users}
+      setUsers={setUsers}
+      listings={listings}
+      setListings={setListings}
+      loading={loading}
+    />
+  );
 };
 
 const ListingsRoute = () => {
