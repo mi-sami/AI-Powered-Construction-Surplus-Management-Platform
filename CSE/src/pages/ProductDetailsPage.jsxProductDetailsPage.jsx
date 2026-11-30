@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Ban } from "lucide-react";
 import { fetchListings } from "../Feature/listingSlice";
 import { handleApiAction } from "../Utils/ApiHandler";
 import ProductPhotoCard from "../Component/ProductDetails/ProductPhotoCard";
@@ -36,7 +37,7 @@ const ProductDetailsPage = () => {
         const users = await handleApiAction({ action: "GET", target: "users" });
         if (Array.isArray(users)) {
           const matchedSeller = users.find(
-            (u) => String(u.id) === String(product.sellerId)
+            (u) => String(u.id || u._id) === String(product.sellerId)
           );
           if (matchedSeller) setSellerAccount(matchedSeller);
         }
@@ -78,6 +79,39 @@ const ProductDetailsPage = () => {
         >
           {t("productDetails.backToSearch")}
         </button>
+      </div>
+    );
+  }
+
+  // প্রোডাক্ট বা সেলার সাসপেন্ডেড/আনঅ্যাভেইলেবল থাকলে ব্লক করা
+  const isProductUnavailable =
+    product.isHiddenBySuspension ||
+    (product.status || "available").toLowerCase() !== "available" ||
+    sellerAccount?.isSuspended ||
+    sellerAccount?.status?.toLowerCase() === "suspended";
+
+  if (isProductUnavailable) {
+    return (
+      <div className="min-h-screen bg-[#f7f6f2] flex items-center justify-center p-6">
+        <div className="bg-white rounded-xl border border-gray-200 p-8 text-center max-w-md shadow-xs">
+          <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-4">
+            <Ban className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-gray-900">
+            Listing Currently Unavailable
+          </h2>
+          <p className="text-xs text-gray-500 mt-2 leading-relaxed">
+            This listing has been suspended or is no longer available on the
+            marketplace.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate("/search")}
+            className="mt-5 px-5 py-2.5 bg-[#008ba9] hover:bg-[#00748d] text-white text-xs font-semibold rounded-md transition cursor-pointer"
+          >
+            {t("productDetails.backToSearch")}
+          </button>
+        </div>
       </div>
     );
   }

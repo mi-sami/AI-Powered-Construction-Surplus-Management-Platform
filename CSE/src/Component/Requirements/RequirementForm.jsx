@@ -2,7 +2,6 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import {
   buildDropdownOptions,
-  getSpecificationsByType,
   QUANTITY_OPTIONS,
   BUDGET_OPTIONS,
 } from "../../Utils/requirementHelpers";
@@ -14,24 +13,10 @@ const RequirementForm = ({
   listings = [],
 }) => {
   const { t } = useTranslation();
-  const { categories, brands, locations, units } =
-    buildDropdownOptions(listings);
-  const activeSpecifications = getSpecificationsByType(
-    requirements.productType,
-  );
+  const { categories, units } = buildDropdownOptions(listings);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-
-    if (name === "productType") {
-      setRequirements((prev) => ({
-        ...prev,
-        productType: value,
-        specification: "",
-      }));
-      return;
-    }
-
     setRequirements((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -39,12 +24,6 @@ const RequirementForm = ({
     e.preventDefault();
     onFindMatches();
   };
-
-  const translatedSelectedType = requirements.productType
-    ? t(`materialForm.categories.${requirements.productType}`, {
-        defaultValue: requirements.productType,
-      }).toLowerCase()
-    : "";
 
   return (
     <div className="bg-white rounded-lg border border-gray-200/80 p-6 shadow-sm">
@@ -64,7 +43,9 @@ const RequirementForm = ({
             onChange={handleChange}
             className="w-full px-3 py-2.5 bg-white border border-gray-300 rounded text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
           >
-            <option value="">{t("requirementsPage.form.selectProductType")}</option>
+            <option value="">
+              {t("requirementsPage.form.selectProductType")}
+            </option>
             {categories.map((cat) => (
               <option key={cat} value={cat}>
                 {t(`materialForm.categories.${cat}`, { defaultValue: cat })}
@@ -73,34 +54,22 @@ const RequirementForm = ({
           </select>
         </div>
 
-        {/* 2. Dynamic Specification */}
+        {/* 2. Specification (Text Field) */}
         <div>
           <label className="block font-semibold text-gray-700 mb-1.5">
             {t("requirementsPage.form.specification")}
           </label>
-          <select
+          <input
+            type="text"
             name="specification"
             value={requirements.specification}
             onChange={handleChange}
-            disabled={!requirements.productType}
-            className="w-full px-3 py-2.5 bg-white border border-gray-300 rounded text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#008ba9] disabled:bg-gray-100 disabled:text-gray-400"
-          >
-            <option value="">
-              {requirements.productType
-                ? t("requirementsPage.form.anySpec", {
-                    type: translatedSelectedType,
-                  })
-                : t("requirementsPage.form.selectTypeFirst")}
-            </option>
-            {activeSpecifications.map((spec) => (
-              <option key={spec.value} value={spec.value}>
-                {spec.label}
-              </option>
-            ))}
-          </select>
+            placeholder="e.g. 1st class grade A, 10mm deformed bar, OPC 53 grade..."
+            className="w-full px-3 py-2.5 bg-white border border-gray-300 rounded text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
+          />
         </div>
 
-        {/* 3. Quantity, Unit & Brand */}
+        {/* 3. Quantity, Unit & Brand (Text Field) */}
         <div className="grid grid-cols-3 gap-2.5">
           <div>
             <label className="block font-semibold text-gray-700 mb-1.5">
@@ -144,23 +113,18 @@ const RequirementForm = ({
             <label className="block font-semibold text-gray-700 mb-1.5">
               {t("requirementsPage.form.brand")}
             </label>
-            <select
+            <input
+              type="text"
               name="brand"
               value={requirements.brand}
               onChange={handleChange}
-              className="w-full px-2.5 py-2.5 bg-white border border-gray-300 rounded text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
-            >
-              <option value="">{t("requirementsPage.form.optional")}</option>
-              {brands.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
+              placeholder="e.g. BSRM, Shah"
+              className="w-full px-2.5 py-2.5 bg-white border border-gray-300 rounded text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
+            />
           </div>
         </div>
 
-        {/* 4. Max Budget & Location */}
+        {/* 4. Max Budget & Location (Text Field) */}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block font-semibold text-gray-700 mb-1.5">
@@ -185,19 +149,14 @@ const RequirementForm = ({
             <label className="block font-semibold text-gray-700 mb-1.5">
               {t("requirementsPage.form.location")}
             </label>
-            <select
+            <input
+              type="text"
               name="location"
               value={requirements.location}
               onChange={handleChange}
-              className="w-full px-3 py-2.5 bg-white border border-gray-300 rounded text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
-            >
-              <option value="">{t("requirementsPage.form.anyLocation")}</option>
-              {locations.map((loc) => (
-                <option key={loc} value={loc}>
-                  {loc}
-                </option>
-              ))}
-            </select>
+              placeholder="e.g. Mirpur, Uttara, Dhanmondi"
+              className="w-full px-3 py-2.5 bg-white border border-gray-300 rounded text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
+            />
           </div>
         </div>
 

@@ -26,8 +26,28 @@ export const loginUserThunk = createAsyncThunk(
       if (!loggedUser) {
         return rejectWithValue("Invalid email/phone or password!");
       }
-      if (loggedUser.status !== "approved") {
-        return rejectWithValue("Your account is pending admin approval.");
+
+      const normalizedStatus = (loggedUser.status || "pending").toLowerCase();
+
+      // ১. অ্যাকাউন্ট সাসপেন্ড করা থাকলে আলাদা মেসেজ দেখাবে
+      if (loggedUser.isSuspended || normalizedStatus === "suspended") {
+        return rejectWithValue(
+          "Account Suspended: Your account has been suspended by the administrator. Please contact support."
+        );
+      }
+
+      // ২. অ্যাকাউন্ট আবেদন রিজেক্ট করা থাকলে
+      if (normalizedStatus === "rejected") {
+        return rejectWithValue(
+          "Your account verification request was rejected. Please register again with valid documents."
+        );
+      }
+
+      // ৩. এখনো অ্যাডমিন অ্যাপ্রুভাল পেন্ডিং থাকলে
+      if (normalizedStatus !== "approved") {
+        return rejectWithValue(
+          "Your account is pending admin approval. You can sign in once verified."
+        );
       }
 
       return loggedUser;
