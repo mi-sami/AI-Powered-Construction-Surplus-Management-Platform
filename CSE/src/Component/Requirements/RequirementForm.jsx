@@ -13,6 +13,7 @@ const RequirementForm = ({
   onFindMatches,
   listings = [],
   aiLoading = false,
+  
 }) => {
   const { t } = useTranslation();
   const { categories, units } = buildDropdownOptions(listings);
@@ -37,6 +38,7 @@ const RequirementForm = ({
           <Sparkles className="w-3 h-3 text-purple-600" /> AI Powered
         </span>
       </div>
+      
 
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         {/* 1. Product Type */}
@@ -62,6 +64,7 @@ const RequirementForm = ({
         </div>
 
         {/* 2. Specification (Free-Text Input for AI Semantic Matching) */}
+        {/* 2. Specification (Free-Text Input for AI Semantic Matching) */}
         <div>
           <label className="block font-semibold text-gray-700 mb-1.5">
             {t("requirementsPage.form.specification")}
@@ -76,6 +79,7 @@ const RequirementForm = ({
           />
         </div>
 
+        {/* 3. Quantity, Unit & Brand (Text Input) */}
         {/* 3. Quantity, Unit & Brand (Text Input) */}
         <div className="grid grid-cols-3 gap-2.5">
           <div>
@@ -132,6 +136,7 @@ const RequirementForm = ({
         </div>
 
         {/* 4. Max Budget & Location (Text Input) */}
+        {/* 4. Max Budget & Location (Text Input) */}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block font-semibold text-gray-700 mb-1.5">
@@ -162,11 +167,13 @@ const RequirementForm = ({
               value={requirements.location}
               onChange={handleChange}
               placeholder="e.g. Mirpur, Uttara"
+              
               className="w-full px-3 py-2.5 bg-white border border-gray-300 rounded text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
             />
           </div>
         </div>
 
+        {/* Submit Button */}
         {/* Submit Button */}
         <div className="flex justify-center pt-2">
           <button
@@ -180,6 +187,7 @@ const RequirementForm = ({
                 ? "AI Predicting..."
                 : t("requirementsPage.form.findMatches")}
             </span>
+            
           </button>
         </div>
       </form>
