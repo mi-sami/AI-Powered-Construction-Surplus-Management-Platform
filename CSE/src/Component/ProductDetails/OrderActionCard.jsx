@@ -39,7 +39,7 @@ const OrderActionCard = ({ product, onBuyNow }) => {
       <button
         type="button"
         onClick={handleClick}
-        className="px-10 py-2.5 bg-[#008ba9] hover:bg-[#007690] text-white text-xs font-semibold rounded transition-colors cursor-pointer text-center"
+        className="px-10 py-2.5 bg-gradient-to-r from-[#5b21b6] via-[#7c3aed] to-[#9333ea] hover:from-[#4c1d95] hover:to-[#7e22ce] text-white text-xs font-semibold rounded-full transition-colors cursor-pointer text-center"
       >
         {t("productDetails.orderAction.buyNow")}
       </button>

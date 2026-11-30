@@ -162,7 +162,7 @@ const ProfileInfo = ({
       <button
         type="button"
         onClick={handleLogout}
-        className="w-full py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-800 text-sm font-semibold rounded transition-colors cursor-pointer"
+        className="w-[190px] py-2 bg-gradient-to-r from-[#5b21b6] via-[#7c3aed] to-[#9333ea] hover:from-[#4c1d95] hover:to-[#7e22ce] text-white text-sm font-semibold rounded-full transition-colors cursor-pointer"
       >
         {t("profilePage.info.logOut")}
       </button>

@@ -71,7 +71,7 @@ const MyProjects = ({
         <button
           type="button"
           onClick={handleAddClick}
-          className="px-4 py-2 bg-[#4f5bd5] hover:bg-[#2837dd] text-white text-sm font-semibold rounded-full transition-colors cursor-pointer"
+          className="px-4 py-2 bg-gradient-to-r from-[#5b21b6] via-[#7c3aed] to-[#9333ea] hover:from-[#4c1d95] hover:to-[#7e22ce] text-white text-sm font-semibold rounded-full transition-colors cursor-pointer"
         >
           {t("profilePage.ads.addButton")}
         </button>
