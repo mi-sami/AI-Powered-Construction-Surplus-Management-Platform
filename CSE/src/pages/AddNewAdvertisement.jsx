@@ -14,7 +14,7 @@ const AddNewAdvertisement = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  const [imageUrl, setImageUrl] = useState("");
+const [imageUrl, setImageUrl] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const {
@@ -78,9 +78,9 @@ const AddNewAdvertisement = () => {
             {/* Left Column: Photo Upload Component */}
             <div className="lg:col-span-5">
               <MaterialPhotoUpload
-                onImageSelect={(url) => setImageUrl(url)}
-                previewUrl={imageUrl}
-              />
+  onImageSelect={(urls) => setImageUrl(urls)}
+  previewUrl={imageUrl}
+/>
             </div>
 
             {/* Right Column: Product Details Form Component */}

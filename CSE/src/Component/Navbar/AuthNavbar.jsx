@@ -1,6 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { ChevronDown, ShoppingBag, PlusCircle, Globe } from 'lucide-react';
+import {
+  ChevronDown,
+  ShoppingBag,
+  PlusCircle,
+  Globe,
+  Sparkles,
+  ScanSearch,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import logo from '../../assets/surplusx_logo_transparent_white_text.png';
 import NotificationBell from './NotificationBell';
@@ -11,14 +18,24 @@ const AuthNavbar = ({ user }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileDropdownOpen, setIsMobileDropdownOpen] = useState(false);
 
+  // AI Services Dropdown States (Desktop & Mobile)
+  const [isAiDropdownOpen, setIsAiDropdownOpen] = useState(false);
+  const [isMobileAiDropdownOpen, setIsMobileAiDropdownOpen] = useState(false);
+
   const dropdownRef = useRef(null);
+  const aiDropdownRef = useRef(null);
   const location = useLocation();
 
   const buyPath = '/search';
   const sellPath = '/add-advertisement';
+  const aiRecPath = '/requirements';
+  const aiCheckPath = '/ai-product-check';
 
   const isBuyOrSellActive =
     location.pathname === buyPath || location.pathname === sellPath;
+
+  const isAiServiceActive =
+    location.pathname === aiRecPath || location.pathname === aiCheckPath;
 
   const isBangla = i18n.language?.startsWith('bn');
 
@@ -30,6 +47,9 @@ const AuthNavbar = ({ user }) => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setIsDropdownOpen(false);
+      }
+      if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target)) {
+        setIsAiDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -117,19 +137,59 @@ const AuthNavbar = ({ user }) => {
               )}
             </div>
 
-            {/* AI Recommendation */}
-            <NavLink
-              to="/requirements"
-              className={({ isActive }) =>
-                `pb-1.5 transition-all duration-200 ${
-                  isActive
+            {/* AI Services Dropdown (Replaces standalone AI Recommendation link) */}
+            <div className="relative" ref={aiDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setIsAiDropdownOpen((prev) => !prev)}
+                className={`flex items-center gap-1 pb-1.5 transition-all duration-200 cursor-pointer ${
+                  isAiServiceActive
                     ? 'text-white border-b-2 border-[#3f4bc2] font-semibold'
                     : 'text-gray-300 hover:text-white'
-                }`
-              }
-            >
-              {t('nav.aiRecommendation')}
-            </NavLink>
+                }`}
+              >
+                <span>{t('nav.aiServices', { defaultValue: 'AI Services' })}</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isAiDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isAiDropdownOpen && (
+                <div className="absolute left-0 mt-2.5 w-60 bg-[#252b33] border border-gray-700 rounded-md shadow-xl py-1.5 z-50">
+                  <Link
+                    to={aiRecPath}
+                    onClick={() => setIsAiDropdownOpen(false)}
+                    className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${
+                      location.pathname === aiRecPath
+                        ? 'bg-[#3f4bc2]/20 text-white font-semibold'
+                        : 'text-gray-300 hover:bg-[#2f3640] hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                    <span>{t('nav.aiRecommendation')}</span>
+                  </Link>
+
+                  <Link
+                    to={aiCheckPath}
+                    onClick={() => setIsAiDropdownOpen(false)}
+                    className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${
+                      location.pathname === aiCheckPath
+                        ? 'bg-[#3f4bc2]/20 text-white font-semibold'
+                        : 'text-gray-300 hover:bg-[#2f3640] hover:text-white'
+                    }`}
+                  >
+                    <ScanSearch className="w-4 h-4 text-[#4f5bd5] flex-shrink-0" />
+                    <span>
+                      {t('nav.aiProductCheck', {
+                        defaultValue: 'AI Product Checking',
+                      })}
+                    </span>
+                  </Link>
+                </div>
+              )}
+            </div>
 
             {/* Profile */}
             <NavLink
@@ -244,19 +304,56 @@ const AuthNavbar = ({ user }) => {
             )}
           </div>
 
-          <NavLink
-            to="/requirements"
-            onClick={() => setIsAuthOpen(false)}
-            className={({ isActive }) =>
-              `block px-3 py-2 rounded text-sm font-medium transition-colors ${
-                isActive
+          {/* Mobile AI Services Accordion */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setIsMobileAiDropdownOpen((prev) => !prev)}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded text-sm font-medium transition-colors cursor-pointer ${
+                isAiServiceActive
                   ? 'bg-[#2a3038] text-white border-l-4 border-[#008ba9] font-semibold'
                   : 'text-gray-300 hover:bg-[#252b33] hover:text-white'
-              }`
-            }
-          >
-            {t('nav.aiRecommendation')}
-          </NavLink>
+              }`}
+            >
+              <span>{t('nav.aiServices', { defaultValue: 'AI Services' })}</span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  isMobileAiDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isMobileAiDropdownOpen && (
+              <div className="mt-1 ml-4 pl-3 border-l border-gray-700 space-y-1">
+                <Link
+                  to={aiRecPath}
+                  onClick={() => {
+                    setIsMobileAiDropdownOpen(false);
+                    setIsAuthOpen(false);
+                  }}
+                  className="flex items-center gap-2 px-3 py-2 rounded text-sm text-gray-300 hover:bg-[#252b33] hover:text-white"
+                >
+                  <Sparkles className="w-4 h-4 text-emerald-400" />
+                  <span>{t('nav.aiRecommendation')}</span>
+                </Link>
+                <Link
+                  to={aiCheckPath}
+                  onClick={() => {
+                    setIsMobileAiDropdownOpen(false);
+                    setIsAuthOpen(false);
+                  }}
+                  className="flex items-center gap-2 px-3 py-2 rounded text-sm text-gray-300 hover:bg-[#252b33] hover:text-white"
+                >
+                  <ScanSearch className="w-4 h-4 text-[#4f5bd5]" />
+                  <span>
+                    {t('nav.aiProductCheck', {
+                      defaultValue: 'AI Product Checking',
+                    })}
+                  </span>
+                </Link>
+              </div>
+            )}
+          </div>
 
           <NavLink
             to="/profile"

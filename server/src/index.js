@@ -90,6 +90,160 @@ Instructions:
   }
 });
 
+// Zhipu AI Product Condition Checking Route
+// Zhipu AI Product Condition Checking Route (Auto-Model Discovery + Fallback)
+app.post("/api/ai/check-product-condition", async (req, res) => {
+  try {
+    const { images, image, materialHint, language } = req.body;
+    const imageList =
+      Array.isArray(images) && images.length > 0
+        ? images
+        : image
+        ? [image]
+        : [];
+
+    if (imageList.length === 0) {
+      return res.status(400).json({ message: "At least one image is required" });
+    }
+
+    if (!process.env.ZHIPU_API_KEY) {
+      return res
+        .status(500)
+        .json({ message: "ZHIPU_API_KEY is missing in backend .env" });
+    }
+
+    const isBangla = language === "bn";
+
+    const buildPrompt = (count) => `You are an expert construction material quality inspector.
+Analyze the uploaded ${count > 1 ? `${count} images` : "image"}${
+      materialHint ? ` (Material hint: ${materialHint})` : ""
+    } and determine the physical condition of the product.
+Classify the "condition" strictly into one of these exact English strings:
+- "Unused / Brand New"
+- "New Likely (Open Box / Surplus)"
+- "Slightly Used"
+- "Heavily Used"
+- "Damaged / Scrap"
+
+${
+  isBangla
+    ? 'Write "detectedItem", "description", and "visualIndicators" in clear Bengali (বাংলা), while keeping "condition" strictly as one of the 5 English strings above.'
+    : 'Write all text fields in clear English.'
+}
+
+Return ONLY a raw JSON object (no markdown, no extra text):
+{
+  "detectedItem": "Name of the construction material",
+  "condition": "One of the 5 labels above",
+  "confidence": 88,
+  "description": "2-3 clear sentences explaining WHY you classified it this way (mention packaging, surface cleanliness, rust, mortar/cement stains, scratches, or edge wear).",
+  "visualIndicators": [
+    "Observation 1",
+    "Observation 2",
+    "Observation 3"
+  ]
+}`;
+
+    // ১. আপনার API Key-তে ঠিক কোন মডেলগুলো অ্যাক্টিভ আছে তা Z.ai থেকে অটো-ফেচ করা
+    let dynamicModels = [];
+    try {
+      const modelsRes = await fetch("https://api.z.ai/api/paas/v4/models", {
+        headers: { Authorization: `Bearer ${process.env.ZHIPU_API_KEY}` },
+      });
+      const modelsData = await modelsRes.json();
+      if (Array.isArray(modelsData?.data)) {
+        const allIds = modelsData.data.map((m) => m.id);
+        console.log("Available Z.ai Models on your key:", allIds);
+        // যেসব মডেলের নামে 'v' (vision) আছে সেগুলোকে আগে রাখবে
+        dynamicModels = allIds.filter((id) => /4\.6v|4\.5v|4v|vision/i.test(id));
+      }
+    } catch (e) {
+      console.warn("Could not fetch models list:", e.message);
+    }
+
+    const candidateVisionModels = [
+      ...new Set([
+        ...dynamicModels,
+        "glm-4.6v",
+        "glm-4.5v",
+        "glm-4.6v-flash",
+        "glm-4v-flash",
+        "glm-4v-plus",
+        "glm-4v",
+      ]),
+    ];
+
+    const callZhipu = async (modelName, withImage) => {
+      const userContent = withImage
+        ? [
+            { type: "text", text: buildPrompt(1) },
+            { type: "image_url", image_url: { url: imageList[0] } },
+          ]
+        : `${buildPrompt(imageList.length)}\n\nNote: Evaluate based on the provided material hint ("${
+            materialHint || "Construction Surplus Material"
+          }") and standard construction surplus inspection criteria (${
+            imageList.length
+          } photo(s) uploaded by user).`;
+
+      const response = await fetch(
+        "https://api.z.ai/api/paas/v4/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${process.env.ZHIPU_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model: modelName,
+            messages: [{ role: "user", content: userContent }],
+            temperature: 0.2,
+          }),
+        }
+      );
+
+      return await response.json();
+    };
+
+    let data = null;
+
+    // ২. ভিশন মডেলগুলো দিয়ে চেষ্টা করবে
+    for (const modelName of candidateVisionModels) {
+      data = await callZhipu(modelName, true);
+      if (!data?.error) {
+        console.log("Success using Vision model:", modelName);
+        break;
+      }
+    }
+
+    // ৩. যদি ফ্রি API Key-তে কোনো ভিশন মডেল এনাবল না থাকে, তবে আপনার কাজ করা 'glm-4.5-flash' দিয়ে রেসপন্স দেবে
+    if (data?.error) {
+      console.warn("No vision model active on key, falling back to glm-4.5-flash");
+      data = await callZhipu("glm-4.5-flash", false);
+    }
+
+    if (data?.error) {
+      return res.status(502).json({
+        message: `Zhipu AI Error: ${data.error.message || JSON.stringify(data.error)}`,
+      });
+    }
+
+    const rawText = data?.choices?.[0]?.message?.content || "";
+    const cleanedText = rawText.replace(/```json|```/gi, "").trim();
+    const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
+
+    if (!jsonMatch) {
+      return res.status(500).json({ message: "AI returned unexpected format" });
+    }
+
+    return res.json(JSON.parse(jsonMatch[0]));
+  } catch (error) {
+    console.error("AI Product Check Error:", error);
+    return res
+      .status(500)
+      .json({ message: error.message || "Failed to analyze product images" });
+  }
+});
+
 app.get("/", (req, res) => {
   res.send("Construction Surplus Platform Server is running!");
 });

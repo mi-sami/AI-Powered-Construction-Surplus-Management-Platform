@@ -6,6 +6,18 @@ const ProductCard = ({ item }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
 
+  // item.images অ্যারে, item.image অ্যারে, অথবা সিঙ্গেল item.image—সবগুলো সাপোর্ট করবে
+  const photoList =
+    Array.isArray(item.images) && item.images.length > 0
+      ? item.images
+      : Array.isArray(item.image) && item.image.length > 0
+      ? item.image
+      : item.image
+      ? [item.image]
+      : [];
+
+  const coverImage = photoList[0] || "";
+
   const translatedUnit = item.unit
     ? t(`materialForm.units.${item.unit}`, { defaultValue: item.unit })
     : "";
@@ -21,18 +33,25 @@ const ProductCard = ({ item }) => {
     >
       <div>
         {/* Product Image Placeholder */}
-        <div className="w-full h-36 bg-[#e2e0d8] rounded flex items-center justify-center overflow-hidden mb-3">
-          {item.image ? (
-            <img
-              src={item.image}
-              alt={item.title}
-              onError={(e) => {
-                e.target.onerror = null;
-                e.target.src =
-                  "https://via.placeholder.com/400x300?text=No+Image";
-              }}
-              className="w-full h-full object-cover"
-            />
+        <div className="relative w-full h-36 bg-[#e2e0d8] rounded flex items-center justify-center overflow-hidden mb-3">
+          {coverImage ? (
+            <>
+              <img
+                src={coverImage}
+                alt={item.title}
+                onError={(e) => {
+                  e.target.onerror = null;
+                  e.target.src =
+                    "https://via.placeholder.com/400x300?text=No+Image";
+                }}
+                className="w-full h-full object-cover"
+              />
+              {photoList.length > 1 && (
+                <span className="absolute bottom-1.5 right-1.5 bg-black/70 text-white text-[10px] font-semibold px-2 py-0.5 rounded">
+                  +{photoList.length - 1} photos
+                </span>
+              )}
+            </>
           ) : (
             <span className="text-xs text-gray-500 font-medium">
               {t("searchPage.photo")}

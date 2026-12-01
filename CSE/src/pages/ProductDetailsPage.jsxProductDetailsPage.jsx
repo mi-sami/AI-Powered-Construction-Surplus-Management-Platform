@@ -148,7 +148,11 @@ const ProductDetailsPage = () => {
 
         {/* Top 2-Column Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-          <ProductPhotoCard image={product.image} title={product.title} />
+          <ProductPhotoCard 
+  images={product.images} 
+  image={product.image} 
+  title={product.title} 
+/>
           <ProductInfoCard product={enrichedProduct} />
         </div>
 

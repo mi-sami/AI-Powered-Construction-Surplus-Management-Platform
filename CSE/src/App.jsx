@@ -13,6 +13,7 @@ import DashboardPage from "./pages/DashboardPage";
 import RequirementsPage from "./pages/RequirementsPage";
 import AdvancePaymentPage from "./pages/AdvancePaymentPage";
 import PaymentReceiptPage from "./pages/PaymentReceiptPage";
+import AiProductCheck from "./pages/AiProductCheck";
 
 // অ্যাডমিন পেজ ও প্রোটেক্টেড রাউট
 import AdminLogin from "./pages/AdminLogin";
@@ -109,10 +110,8 @@ const App = () => {
         <Route element={<AuthenticatedFolder />}>
           <Route path="/profile" element={<Profile />} />
           <Route path="/add-advertisement" element={<AddNewAdvertisement />} />
-          <Route
-            path="/profile/edit-advertisement/:id"
-            element={<EditAdvertisement />}
-          />
+          <Route path="/profile/edit-advertisement/:id" element={<EditAdvertisement />}/>
+          <Route path="/ai-product-check" element={<AiProductCheck />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/product/:id" element={<ProductDetailsPage />} />
           <Route path="/advance-payment/:id" element={<AdvancePaymentPage />} />
