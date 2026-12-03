@@ -7,6 +7,8 @@ import {
   Globe,
   Sparkles,
   ScanSearch,
+  ClipboardList,
+  PackageCheck,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import logo from '../../assets/surplusx_logo_transparent_white_text.png';
@@ -18,24 +20,34 @@ const AuthNavbar = ({ user }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileDropdownOpen, setIsMobileDropdownOpen] = useState(false);
 
-  // AI Services Dropdown States (Desktop & Mobile)
+  // AI Services Dropdown States
   const [isAiDropdownOpen, setIsAiDropdownOpen] = useState(false);
   const [isMobileAiDropdownOpen, setIsMobileAiDropdownOpen] = useState(false);
 
+  // Orders Dropdown States (Desktop & Mobile)
+  const [isOrdersDropdownOpen, setIsOrdersDropdownOpen] = useState(false);
+  const [isMobileOrdersDropdownOpen, setIsMobileOrdersDropdownOpen] = useState(false);
+
   const dropdownRef = useRef(null);
   const aiDropdownRef = useRef(null);
+  const ordersDropdownRef = useRef(null);
   const location = useLocation();
 
   const buyPath = '/search';
   const sellPath = '/add-advertisement';
   const aiRecPath = '/requirements';
   const aiCheckPath = '/ai-product-check';
+  const myOrdersPath = '/my-orders';
+  const receivedOrdersPath = '/received-orders';
 
   const isBuyOrSellActive =
     location.pathname === buyPath || location.pathname === sellPath;
 
   const isAiServiceActive =
     location.pathname === aiRecPath || location.pathname === aiCheckPath;
+
+  const isOrdersActive =
+    location.pathname === myOrdersPath || location.pathname === receivedOrdersPath;
 
   const isBangla = i18n.language?.startsWith('bn');
 
@@ -51,6 +63,9 @@ const AuthNavbar = ({ user }) => {
       if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target)) {
         setIsAiDropdownOpen(false);
       }
+      if (ordersDropdownRef.current && !ordersDropdownRef.current.contains(e.target)) {
+        setIsOrdersDropdownOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -59,7 +74,6 @@ const AuthNavbar = ({ user }) => {
   return (
     <nav className="bg-[#1e232a] text-white px-6 md:px-12 py-3 border-b border-gray-800 shadow-sm sticky top-0 z-50">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
-        {/* Brand Logo */}
         <div>
           <Link to="/" className="flex items-center">
             <img
@@ -70,9 +84,27 @@ const AuthNavbar = ({ user }) => {
           </Link>
         </div>
 
-        {/* Desktop Navigation Links + Language Toggle + Notification Bell */}
         <div className="flex items-center space-x-4 md:space-x-6 text-sm font-medium">
           <div className="hidden md:flex items-center space-x-6">
+
+            {/* Home */}
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                `pb-1.5 transition-all duration-200 ${
+                  isActive
+                    ? 'text-white border-b-2 border-[#3f4bc2] font-semibold'
+                    : 'text-gray-300 hover:text-white'
+                }`
+              }
+            >
+              {t('nav.home', {
+                defaultValue: isBangla ? 'হোম' : 'Home',
+              })}
+            </NavLink>
+
+            
             {/* Dashboard */}
             <NavLink
               to="/dashboard"
@@ -86,6 +118,8 @@ const AuthNavbar = ({ user }) => {
             >
               {t('nav.dashboard')}
             </NavLink>
+
+            
 
             {/* Buy & Sell Dropdown */}
             <div className="relative" ref={dropdownRef}>
@@ -137,7 +171,7 @@ const AuthNavbar = ({ user }) => {
               )}
             </div>
 
-            {/* AI Services Dropdown (Replaces standalone AI Recommendation link) */}
+            {/* AI Services Dropdown */}
             <div className="relative" ref={aiDropdownRef}>
               <button
                 type="button"
@@ -148,7 +182,11 @@ const AuthNavbar = ({ user }) => {
                     : 'text-gray-300 hover:text-white'
                 }`}
               >
-                <span>{t('nav.aiServices', { defaultValue: 'AI Services' })}</span>
+                <span>
+                  {t('nav.aiServices', {
+                    defaultValue: isBangla ? 'AI সেবা' : 'AI Services',
+                  })}
+                </span>
                 <ChevronDown
                   className={`w-4 h-4 transition-transform duration-200 ${
                     isAiDropdownOpen ? 'rotate-180' : ''
@@ -183,7 +221,71 @@ const AuthNavbar = ({ user }) => {
                     <ScanSearch className="w-4 h-4 text-[#4f5bd5] flex-shrink-0" />
                     <span>
                       {t('nav.aiProductCheck', {
-                        defaultValue: 'AI Product Checking',
+                        defaultValue: isBangla
+                          ? 'AI প্রোডাক্ট চেকিং'
+                          : 'AI Product Checking',
+                      })}
+                    </span>
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            {/* Orders Dropdown (My Orders + Received Orders) */}
+            <div className="relative" ref={ordersDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setIsOrdersDropdownOpen((prev) => !prev)}
+                className={`flex items-center gap-1 pb-1.5 transition-all duration-200 cursor-pointer ${
+                  isOrdersActive
+                    ? 'text-white border-b-2 border-[#3f4bc2] font-semibold'
+                    : 'text-gray-300 hover:text-white'
+                }`}
+              >
+                <span>
+                  {t('nav.orders', {
+                    defaultValue: isBangla ? 'অর্ডারসমূহ' : 'Orders',
+                  })}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${
+                    isOrdersDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isOrdersDropdownOpen && (
+                <div className="absolute left-0 mt-2.5 w-56 bg-[#252b33] border border-gray-700 rounded-md shadow-xl py-1.5 z-50">
+                  <Link
+                    to={myOrdersPath}
+                    onClick={() => setIsOrdersDropdownOpen(false)}
+                    className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${
+                      location.pathname === myOrdersPath
+                        ? 'bg-[#3f4bc2]/20 text-white font-semibold'
+                        : 'text-gray-300 hover:bg-[#2f3640] hover:text-white'
+                    }`}
+                  >
+                    <ClipboardList className="w-4 h-4 text-[#4f5bd5] flex-shrink-0" />
+                    <span>
+                      {t('nav.myOrders', {
+                        defaultValue: isBangla ? 'আমার অর্ডার' : 'My Orders',
+                      })}
+                    </span>
+                  </Link>
+
+                  <Link
+                    to={receivedOrdersPath}
+                    onClick={() => setIsOrdersDropdownOpen(false)}
+                    className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${
+                      location.pathname === receivedOrdersPath
+                        ? 'bg-[#3f4bc2]/20 text-white font-semibold'
+                        : 'text-gray-300 hover:bg-[#2f3640] hover:text-white'
+                    }`}
+                  >
+                    <PackageCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                    <span>
+                      {t('nav.receivedOrders', {
+                        defaultValue: isBangla ? 'প্রাপ্ত অর্ডার' : 'Received Orders',
                       })}
                     </span>
                   </Link>
@@ -217,10 +319,10 @@ const AuthNavbar = ({ user }) => {
             <span>{isBangla ? 'EN' : 'বাংলা'}</span>
           </button>
 
-          {/* Notification Bell Component */}
+          {/* Notification Bell */}
           <NotificationBell userId={user?.id} />
 
-          {/* Mobile Hamburger Button */}
+          {/* Mobile Hamburger */}
           <div className="md:hidden flex items-center">
             <button
               type="button"
@@ -240,7 +342,7 @@ const AuthNavbar = ({ user }) => {
         </div>
       </div>
 
-      {/* Mobile Dropdown Menu */}
+      {/* Mobile Menu */}
       {isAuthOpen && (
         <div className="md:hidden mt-4 space-y-2 pb-3 border-t border-gray-800 pt-3">
           <NavLink
@@ -257,7 +359,25 @@ const AuthNavbar = ({ user }) => {
             {t('nav.dashboard')}
           </NavLink>
 
-          {/* Mobile Buy & Sell Accordion */}
+          {/* Mobile Home */}
+          <NavLink
+            to="/"
+            end
+            onClick={() => setIsAuthOpen(false)}
+            className={({ isActive }) =>
+              `block px-3 py-2 rounded text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-[#2a3038] text-white border-l-4 border-[#008ba9] font-semibold'
+                  : 'text-gray-300 hover:bg-[#252b33] hover:text-white'
+              }`
+            }
+          >
+            {t('nav.home', {
+              defaultValue: isBangla ? 'হোম' : 'Home',
+            })}
+          </NavLink>
+
+          {/* Mobile Buy & Sell */}
           <div>
             <button
               type="button"
@@ -304,7 +424,7 @@ const AuthNavbar = ({ user }) => {
             )}
           </div>
 
-          {/* Mobile AI Services Accordion */}
+          {/* Mobile AI Services */}
           <div>
             <button
               type="button"
@@ -315,7 +435,11 @@ const AuthNavbar = ({ user }) => {
                   : 'text-gray-300 hover:bg-[#252b33] hover:text-white'
               }`}
             >
-              <span>{t('nav.aiServices', { defaultValue: 'AI Services' })}</span>
+              <span>
+                {t('nav.aiServices', {
+                  defaultValue: isBangla ? 'AI সেবা' : 'AI Services',
+                })}
+              </span>
               <ChevronDown
                 className={`w-4 h-4 transition-transform duration-200 ${
                   isMobileAiDropdownOpen ? 'rotate-180' : ''
@@ -347,7 +471,68 @@ const AuthNavbar = ({ user }) => {
                   <ScanSearch className="w-4 h-4 text-[#4f5bd5]" />
                   <span>
                     {t('nav.aiProductCheck', {
-                      defaultValue: 'AI Product Checking',
+                      defaultValue: isBangla
+                        ? 'AI প্রোডাক্ট চেকিং'
+                        : 'AI Product Checking',
+                    })}
+                  </span>
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Orders Accordion (My Orders + Received Orders) */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setIsMobileOrdersDropdownOpen((prev) => !prev)}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded text-sm font-medium transition-colors cursor-pointer ${
+                isOrdersActive
+                  ? 'bg-[#2a3038] text-white border-l-4 border-[#008ba9] font-semibold'
+                  : 'text-gray-300 hover:bg-[#252b33] hover:text-white'
+              }`}
+            >
+              <span>
+                {t('nav.orders', {
+                  defaultValue: isBangla ? 'অর্ডারসমূহ' : 'Orders',
+                })}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  isMobileOrdersDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {isMobileOrdersDropdownOpen && (
+              <div className="mt-1 ml-4 pl-3 border-l border-gray-700 space-y-1">
+                <Link
+                  to={myOrdersPath}
+                  onClick={() => {
+                    setIsMobileOrdersDropdownOpen(false);
+                    setIsAuthOpen(false);
+                  }}
+                  className="flex items-center gap-2 px-3 py-2 rounded text-sm text-gray-300 hover:bg-[#252b33] hover:text-white"
+                >
+                  <ClipboardList className="w-4 h-4 text-[#4f5bd5]" />
+                  <span>
+                    {t('nav.myOrders', {
+                      defaultValue: isBangla ? 'আমার অর্ডার' : 'My Orders',
+                    })}
+                  </span>
+                </Link>
+                <Link
+                  to={receivedOrdersPath}
+                  onClick={() => {
+                    setIsMobileOrdersDropdownOpen(false);
+                    setIsAuthOpen(false);
+                  }}
+                  className="flex items-center gap-2 px-3 py-2 rounded text-sm text-gray-300 hover:bg-[#252b33] hover:text-white"
+                >
+                  <PackageCheck className="w-4 h-4 text-emerald-400" />
+                  <span>
+                    {t('nav.receivedOrders', {
+                      defaultValue: isBangla ? 'প্রাপ্ত অর্ডার' : 'Received Orders',
                     })}
                   </span>
                 </Link>

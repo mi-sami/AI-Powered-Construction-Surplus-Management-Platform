@@ -8,7 +8,8 @@ const ProductDetailsForm = ({
   onSaveDraft,
   isEditMode = false,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+const isBangla = i18n.language?.startsWith("bn");
 
   return (
     <div className="bg-white rounded-lg border border-gray-200/80 p-6 sm:p-8 shadow-sm">
@@ -93,15 +94,20 @@ const ProductDetailsForm = ({
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">
               {t("materialForm.unit")}
             </label>
-            <select
-              {...register("unit")}
-              className="w-full px-3.5 py-2 bg-white border border-gray-300 rounded text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
-            >
-              <option value="sqft">{t("materialForm.units.sqft")}</option>
-              <option value="bags">{t("materialForm.units.bags")}</option>
-              <option value="pcs">{t("materialForm.units.pcs")}</option>
-              <option value="ton">{t("materialForm.units.ton")}</option>
-            </select>
+           <select
+  {...register("unit")}
+  className="w-full px-3.5 py-2 bg-white border border-gray-300 rounded text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-[#008ba9]"
+>
+  <option value="sqft">{t("materialForm.units.sqft")}</option>
+  <option value="bags">{t("materialForm.units.bags")}</option>
+  <option value="pcs">{t("materialForm.units.pcs")}</option>
+  <option value="ton">{t("materialForm.units.ton")}</option>
+  <option value="liter">
+    {t("materialForm.units.liter", {
+      defaultValue: isBangla ? "লিটার" : "Liter",
+    })}
+  </option>
+</select>
           </div>
         </div>
 

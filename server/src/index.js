@@ -7,7 +7,8 @@ require("dotenv").config();
 const connectDB = require("./config/database");
 const repo = require("./repositories/base.repository");
 const otpRoutes = require("./routes/otp.routes");
-
+const dailyCheckUsage = new Map(); // Format: "userId_YYYY-MM-DD" => count
+const DAILY_CHECK_LIMIT = 2;
 const app = express();
 const port = process.env.PORT || 5000;
 
@@ -92,8 +93,46 @@ Instructions:
 
 // Zhipu AI Product Condition Checking Route
 // Zhipu AI Product Condition Checking Route (Auto-Model Discovery + Fallback)
+
+const getTodayUsageKey = (req) => {
+  const userIdentifier =
+    req.body?.userId ||
+    req.query?.userId ||
+    req.headers["x-user-id"] ||
+    req.ip ||
+    "guest";
+  const today = new Date().toISOString().split("T")[0]; // e.g., "2026-12-03"
+  return `${userIdentifier}_${today}`;
+};
+
+app.get("/api/ai/check-limit", (req, res) => {
+  const key = getTodayUsageKey(req);
+  const used = dailyCheckUsage.get(key) || 0;
+  res.json({
+    limit: DAILY_CHECK_LIMIT,
+    used,
+    remaining: Math.max(0, DAILY_CHECK_LIMIT - used),
+  });
+});
+
+// Zhipu AI Product Condition Checking Route (Daily 2 Checks Limit সহ)
 app.post("/api/ai/check-product-condition", async (req, res) => {
   try {
+    const usageKey = getTodayUsageKey(req);
+    const currentUsage = dailyCheckUsage.get(usageKey) || 0;
+
+    // ১. দৈনিক ২ বারের লিমিট শেষ হয়ে গেলে ব্লক করবে
+    if (currentUsage >= DAILY_CHECK_LIMIT) {
+      return res.status(429).json({
+        limitReached: true,
+        remaining: 0,
+        message:
+          req.body?.language === "bn"
+            ? "আপনার আজকের ২ বার AI প্রোডাক্ট চেকিং লিমিট শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।"
+            : "You have reached your daily limit of 2 AI product checks. Please try again tomorrow.",
+      });
+    }
+
     const { images, image, materialHint, language } = req.body;
     const imageList =
       Array.isArray(images) && images.length > 0
@@ -144,7 +183,7 @@ Return ONLY a raw JSON object (no markdown, no extra text):
   ]
 }`;
 
-    // ১. আপনার API Key-তে ঠিক কোন মডেলগুলো অ্যাক্টিভ আছে তা Z.ai থেকে অটো-ফেচ করা
+    // আপনার API Key-তে অ্যাক্টিভ মডেল অটো-ফেচ করা
     let dynamicModels = [];
     try {
       const modelsRes = await fetch("https://api.z.ai/api/paas/v4/models", {
@@ -153,8 +192,6 @@ Return ONLY a raw JSON object (no markdown, no extra text):
       const modelsData = await modelsRes.json();
       if (Array.isArray(modelsData?.data)) {
         const allIds = modelsData.data.map((m) => m.id);
-        console.log("Available Z.ai Models on your key:", allIds);
-        // যেসব মডেলের নামে 'v' (vision) আছে সেগুলোকে আগে রাখবে
         dynamicModels = allIds.filter((id) => /4\.6v|4\.5v|4v|vision/i.test(id));
       }
     } catch (e) {
@@ -206,18 +243,12 @@ Return ONLY a raw JSON object (no markdown, no extra text):
 
     let data = null;
 
-    // ২. ভিশন মডেলগুলো দিয়ে চেষ্টা করবে
     for (const modelName of candidateVisionModels) {
       data = await callZhipu(modelName, true);
-      if (!data?.error) {
-        console.log("Success using Vision model:", modelName);
-        break;
-      }
+      if (!data?.error) break;
     }
 
-    // ৩. যদি ফ্রি API Key-তে কোনো ভিশন মডেল এনাবল না থাকে, তবে আপনার কাজ করা 'glm-4.5-flash' দিয়ে রেসপন্স দেবে
     if (data?.error) {
-      console.warn("No vision model active on key, falling back to glm-4.5-flash");
       data = await callZhipu("glm-4.5-flash", false);
     }
 
@@ -235,7 +266,16 @@ Return ONLY a raw JSON object (no markdown, no extra text):
       return res.status(500).json({ message: "AI returned unexpected format" });
     }
 
-    return res.json(JSON.parse(jsonMatch[0]));
+    const parsedResult = JSON.parse(jsonMatch[0]);
+
+    // ২. শুধুমাত্র সফলভাবে রেজাল্ট পেলে ইউজারের আজকের কাউন্ট ১ বাড়ানো
+    const updatedUsage = currentUsage + 1;
+    dailyCheckUsage.set(usageKey, updatedUsage);
+
+    return res.json({
+      ...parsedResult,
+      remainingChecks: Math.max(0, DAILY_CHECK_LIMIT - updatedUsage),
+    });
   } catch (error) {
     console.error("AI Product Check Error:", error);
     return res
@@ -250,6 +290,39 @@ app.get("/", (req, res) => {
 
 app.get("/:target", async (req, res) => {
   try {
+    const {
+      page,
+      limit,
+      status,
+      search,
+      category,
+      brand,
+      minPrice,
+      maxPrice,
+      condition,
+      location,
+      neededBy,
+    } = req.query;
+
+    // যদি ?page= পাঠানো হয়, তবে ডাটাবেস থেকে ২০টি করে পেজিনেটেড রেজাল্ট দেবে
+    if (page) {
+      const result = await repo.getPaginated(req.params.target, {
+        page,
+        limit,
+        status,
+        search,
+        category,
+        brand,
+        minPrice,
+        maxPrice,
+        condition,
+        location,
+        neededBy,
+      });
+      return res.send(result);
+    }
+
+    // বাকি পেজগুলোর জন্য আগের মতোই সব ডেটা দেবে
     const items = await repo.getAll(req.params.target);
     res.send(items);
   } catch (err) {
