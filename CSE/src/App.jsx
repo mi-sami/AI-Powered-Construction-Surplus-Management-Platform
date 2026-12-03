@@ -13,6 +13,7 @@ import DashboardPage from "./pages/DashboardPage";
 import RequirementsPage from "./pages/RequirementsPage";
 import AdvancePaymentPage from "./pages/AdvancePaymentPage";
 import PaymentReceiptPage from "./pages/PaymentReceiptPage";
+import ReceivedOrdersPage from "./pages/ReceivedOrdersPage";
 import AiProductCheck from "./pages/AiProductCheck";
 
 // অ্যাডমিন পেজ ও প্রোটেক্টেড রাউট
@@ -27,6 +28,7 @@ import AdminUsers from "./Component/Admin/AdminPageUserList/AdminUsers";
 import AdminListings from "./Component/Admin/AdminPageListing/AdminListings";
 import AdminReports from "./Component/Admin/AdminReports/AdminReports";
 import AdminSettings from "./Component/Admin/AdminSettings/AdminSettings";
+import OrderHistoryPage from "./pages/OrderHistoryPage";
 
 // ১. এখানে FlaggedListings কল করা হয়েছে এবং নতুন প্রপস পাস করা হয়েছে
 const FlaggedRoute = () => {
@@ -118,6 +120,8 @@ const App = () => {
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/requirements" element={<RequirementsPage />} />
           <Route path="/receipt/:orderId" element={<PaymentReceiptPage />} />
+          <Route path="/my-orders" element={<OrderHistoryPage />} />
+          <Route path="/received-orders" element={<ReceivedOrdersPage />} />
         </Route>
 
         {/* Protected Admin Nested Routes */}

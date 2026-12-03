@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import {
   Upload,
@@ -14,17 +15,45 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-const AiProductCheck = ({ maxImages = 5 }) => {
+const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
   const { i18n } = useTranslation();
   const isBangla = i18n.language?.startsWith("bn");
 
-  const [images, setImages] = useState([]); // Multiple Base64 images
+  // Redux বা prop বা localStorage থেকে ইউজার আইডি নেওয়া
+  const authUser = useSelector((state) => state.auth?.user || state.user?.user);
+  const currentUser = propUser || authUser;
+  const userId =
+    currentUser?.id ||
+    currentUser?._id ||
+    currentUser?.email ||
+    localStorage.getItem("userId") ||
+    "";
+
+  const [images, setImages] = useState([]);
   const [materialHint, setMaterialHint] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [remainingChecks, setRemainingChecks] = useState(2);
 
-  // একটি ছবিকে রিসাইজ ও কম্প্রেস করে Promise রিটার্ন করার ফাংশন
+  // পেজ ওপেন হলে আজকের অবশিষ্ট চেক সংখ্যা জেনে নেওয়া
+  useEffect(() => {
+    const fetchRemainingLimit = async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/ai/check-limit?userId=${encodeURIComponent(userId)}`
+        );
+        const data = await res.json();
+        if (typeof data.remaining === "number") {
+          setRemainingChecks(data.remaining);
+        }
+      } catch {
+        // সার্ভার সাময়িক অফ থাকলে ডিফল্ট ২ দেখাবে
+      }
+    };
+    fetchRemainingLimit();
+  }, [userId]);
+
   const compressSingleImage = (file) => {
     return new Promise((resolve) => {
       const reader = new FileReader();
@@ -48,7 +77,6 @@ const AiProductCheck = ({ maxImages = 5 }) => {
     });
   };
 
-  // একাধিক ছবি প্রসেস করা
   const handleMultipleImagesUpload = async (fileList) => {
     const validFiles = Array.from(fileList || []).filter((file) =>
       file.type.startsWith("image/")
@@ -82,6 +110,15 @@ const AiProductCheck = ({ maxImages = 5 }) => {
   };
 
   const handleAnalyze = async () => {
+    if (remainingChecks <= 0) {
+      setError(
+        isBangla
+          ? "আপনার আজকের ২ বার AI প্রোডাক্ট চেকিং লিমিট শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।"
+          : "You have reached your daily limit of 2 AI product checks. Please try again tomorrow."
+      );
+      return;
+    }
+
     if (images.length === 0) {
       setError(
         isBangla
@@ -100,19 +137,30 @@ const AiProductCheck = ({ maxImages = 5 }) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          images, // সবগুলো ছবি পাঠানো হচ্ছে
-          image: images[0], // ব্যাকওয়ার্ড কম্প্যাটিবিলিটির জন্য
+          images,
+          image: images[0],
           materialHint,
           language: isBangla ? "bn" : "en",
+          userId,
         }),
       });
 
       const data = await res.json();
+
+      if (res.status === 429 || data.limitReached) {
+        setRemainingChecks(0);
+        throw new Error(data.message);
+      }
+
       if (!res.ok) {
         throw new Error(
           data.message ||
             (isBangla ? "AI বিশ্লেষণ ব্যর্থ হয়েছে" : "AI analysis failed")
         );
+      }
+
+      if (typeof data.remainingChecks === "number") {
+        setRemainingChecks(data.remainingChecks);
       }
       setResult(data);
     } catch (err) {
@@ -134,7 +182,6 @@ const AiProductCheck = ({ maxImages = 5 }) => {
     setError("");
   };
 
-  // Condition অনুযায়ী ব্যাজ কালার নির্ধারণ
   const getConditionBadgeStyle = (condition = "") => {
     const lower = condition.toLowerCase();
     if (lower.includes("unused") || lower.includes("brand new")) {
@@ -151,42 +198,57 @@ const AiProductCheck = ({ maxImages = 5 }) => {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-8">
-      {/* Header */}
-      <div className="mb-6">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-2">
-          <ScanSearch className="w-3.5 h-3.5" />
-          {isBangla
-            ? "AI ভিশন কোয়ালিটি ইন্সপেক্টর"
-            : "AI Vision Quality Inspector"}
+      {/* Header + Daily Limit Badge */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-2">
+            <ScanSearch className="w-3.5 h-3.5" />
+            {isBangla
+              ? "AI ভিশন কোয়ালিটি ইন্সপেক্টর"
+              : "AI Vision Quality Inspector"}
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {isBangla
+              ? "AI প্রোডাক্ট কন্ডিশন চেকিং"
+              : "AI Product Condition Checking"}
+          </h1>
+          <p className="text-sm text-gray-600 mt-1 max-w-2xl">
+            {isBangla ? (
+              <>
+                যেকোনো নির্মাণ সামগ্রীর এক বা একাধিক ছবি আপলোড করুন। আমাদের AI
+                পণ্যটির প্যাকেজিং, মরিচা, দাগ ও প্রান্ত বিশ্লেষণ করে এটি{" "}
+                <span className="font-semibold text-gray-800">
+                  অব্যবহৃত (Unused), নতুনের মতো (New Likely), ব্যবহৃত (Used), নাকি
+                  ক্ষতিগ্রস্ত (Damaged)
+                </span>{" "}
+                তা বিস্তারিত কারণসহ জানিয়ে দেবে।
+              </>
+            ) : (
+              <>
+                Upload one or multiple photos of any construction material. Our AI
+                inspects surface wear, packaging, rust, stains, and edges to
+                determine whether the item is{" "}
+                <span className="font-semibold text-gray-800">
+                  Unused / New, New Likely, Used, or Damaged
+                </span>{" "}
+                along with a detailed explanation.
+              </>
+            )}
+          </p>
         </div>
-        <h1 className="text-2xl font-bold text-gray-900">
+
+        {/* Daily Limit Status Badge */}
+        <div
+          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border ${
+            remainingChecks > 0
+              ? "bg-purple-50 text-indigo-700 border-blue-500"
+              : "bg-red-50 text-red-700 border-red-200"
+          }`}
+        >
           {isBangla
-            ? "AI প্রোডাক্ট কন্ডিশন চেকিং"
-            : "AI Product Condition Checking"}
-        </h1>
-        <p className="text-sm text-gray-600 mt-1">
-          {isBangla ? (
-            <>
-              যেকোনো নির্মাণ সামগ্রীর এক বা একাধিক ছবি আপলোড করুন। আমাদের AI
-              পণ্যটির প্যাকেজিং, মরিচা, দাগ ও প্রান্ত বিশ্লেষণ করে এটি{" "}
-              <span className="font-semibold text-gray-800">
-                অব্যবহৃত (Unused), নতুনের মতো (New Likely), ব্যবহৃত (Used), নাকি
-                ক্ষতিগ্রস্ত (Damaged)
-              </span>{" "}
-              তা বিস্তারিত কারণসহ জানিয়ে দেবে।
-            </>
-          ) : (
-            <>
-              Upload one or multiple photos of any construction material. Our AI
-              inspects surface wear, packaging, rust, stains, and edges to
-              determine whether the item is{" "}
-              <span className="font-semibold text-gray-800">
-                Unused / New, New Likely, Used, or Damaged
-              </span>{" "}
-              along with a detailed explanation.
-            </>
-          )}
-        </p>
+            ? `আজকের বাকি চেক: ${remainingChecks} / ২`
+            : `Remaining Today: ${remainingChecks} / 2`}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -325,7 +387,7 @@ const AiProductCheck = ({ maxImages = 5 }) => {
           <button
             type="button"
             onClick={handleAnalyze}
-            disabled={loading || images.length === 0}
+            disabled={loading || images.length === 0 || remainingChecks === 0}
             className="mt-5 w-full py-2.5 px-4 bg-gradient-to-r from-[#4f5bd5] via-[#6366f1] to-[#7c3aed] hover:from-[#434ec2] hover:via-[#4f46e5] hover:to-[#6d28d9] disabled:from-gray-300 disabled:via-gray-300 disabled:to-gray-300 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-md flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer"
           >
             {loading ? (
@@ -334,6 +396,13 @@ const AiProductCheck = ({ maxImages = 5 }) => {
                 {isBangla
                   ? "AI দিয়ে পণ্য যাচাই করা হচ্ছে..."
                   : "Inspecting Product with AI..."}
+              </>
+            ) : remainingChecks === 0 ? (
+              <>
+                <AlertTriangle className="w-4 h-4" />
+                {isBangla
+                  ? "আজকের ২ বারের লিমিট শেষ"
+                  : "Daily Limit Reached (0/2 Left)"}
               </>
             ) : (
               <>
@@ -373,9 +442,7 @@ const AiProductCheck = ({ maxImages = 5 }) => {
               <div className="mb-5">
                 <div className="flex justify-between text-xs font-semibold text-gray-700 mb-1">
                   <span>
-                    {isBangla
-                      ? "AI কনফিডেন্স স্কোর"
-                      : "AI Confidence Score"}
+                    {isBangla ? "AI কনফিডেন্স স্কোর" : "AI Confidence Score"}
                   </span>
                   <span>{result.confidence}%</span>
                 </div>
