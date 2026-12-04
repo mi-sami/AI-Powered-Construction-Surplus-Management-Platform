@@ -29,6 +29,7 @@ import AdminListings from "./Component/Admin/AdminPageListing/AdminListings";
 import AdminReports from "./Component/Admin/AdminReports/AdminReports";
 import AdminSettings from "./Component/Admin/AdminSettings/AdminSettings";
 import OrderHistoryPage from "./pages/OrderHistoryPage";
+import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 
 // ১. এখানে FlaggedListings কল করা হয়েছে এবং নতুন প্রপস পাস করা হয়েছে
 const FlaggedRoute = () => {
@@ -103,6 +104,7 @@ const App = () => {
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
         {/* Admin Login URL */}
         <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
@@ -122,6 +124,7 @@ const App = () => {
           <Route path="/receipt/:orderId" element={<PaymentReceiptPage />} />
           <Route path="/my-orders" element={<OrderHistoryPage />} />
           <Route path="/received-orders" element={<ReceivedOrdersPage />} />
+          
         </Route>
 
         {/* Protected Admin Nested Routes */}

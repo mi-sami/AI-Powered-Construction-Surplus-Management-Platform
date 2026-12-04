@@ -12,16 +12,21 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
+import useAuthInfo from "../Hook/useAuthInfo";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const MAX_CHECKS_PER_DAY = 2;
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
   const { i18n } = useTranslation();
   const isBangla = i18n.language?.startsWith("bn");
 
-  // Redux বা prop বা localStorage থেকে ইউজার আইডি নেওয়া
+  // আপনার প্রজেক্টের useAuthInfo হুক + fallback থেকে ইউজার আইডি নেওয়া
+  const { user: hookUser } = useAuthInfo();
   const authUser = useSelector((state) => state.auth?.user || state.user?.user);
-  const currentUser = propUser || authUser;
+  const currentUser = propUser || hookUser || authUser;
+
   const userId =
     currentUser?.id ||
     currentUser?._id ||
@@ -29,30 +34,69 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
     localStorage.getItem("userId") ||
     "";
 
+  const storageKey = userId ? `ai_product_check_limit_${userId}` : "";
+
   const [images, setImages] = useState([]);
   const [materialHint, setMaterialHint] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
-  const [remainingChecks, setRemainingChecks] = useState(2);
+  const [remainingChecks, setRemainingChecks] = useState(MAX_CHECKS_PER_DAY);
 
-  // পেজ ওপেন হলে আজকের অবশিষ্ট চেক সংখ্যা জেনে নেওয়া
+  // লোকাল স্টোরেজ থেকে এই নির্দিষ্ট ইউজারের লিমিট পড়া
+  const readLocalUserLimit = (key) => {
+    if (!key) return null;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (Date.now() > parsed.resetAt) {
+        localStorage.removeItem(key);
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  };
+
+  // পেজ ওপেন হলে বা ইউজার বদলালে ওই ইউজারের অবশিষ্ট চেক সংখ্যা লোড করা
   useEffect(() => {
+    if (!userId) return;
+
+    const localData = readLocalUserLimit(storageKey);
+    if (localData && typeof localData.remaining === "number") {
+      setRemainingChecks(localData.remaining);
+    } else {
+      setRemainingChecks(MAX_CHECKS_PER_DAY);
+    }
+
     const fetchRemainingLimit = async () => {
       try {
         const res = await fetch(
-          `${API_BASE}/api/ai/check-limit?userId=${encodeURIComponent(userId)}`
+          `${API_BASE}/api/ai/check-limit?userId=${encodeURIComponent(userId)}`,
+          {
+            headers: { "x-user-id": String(userId) },
+          }
         );
         const data = await res.json();
         if (typeof data.remaining === "number") {
           setRemainingChecks(data.remaining);
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({
+              remaining: data.remaining,
+              resetAt: data.resetAt || Date.now() + TWENTY_FOUR_HOURS_MS,
+            })
+          );
         }
       } catch {
-        // সার্ভার সাময়িক অফ থাকলে ডিফল্ট ২ দেখাবে
+        // সার্ভার সাময়িক অফ থাকলে লোকাল বা ডিফল্ট ২ দেখাবে
       }
     };
+
     fetchRemainingLimit();
-  }, [userId]);
+  }, [userId, storageKey]);
 
   const compressSingleImage = (file) => {
     return new Promise((resolve) => {
@@ -113,8 +157,8 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
     if (remainingChecks <= 0) {
       setError(
         isBangla
-          ? "আপনার আজকের ২ বার AI প্রোডাক্ট চেকিং লিমিট শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।"
-          : "You have reached your daily limit of 2 AI product checks. Please try again tomorrow."
+          ? "আপনার অ্যাকাউন্টের ২৪ ঘণ্টার ২ বার AI প্রোডাক্ট চেকিং লিমিট শেষ হয়ে গেছে। ২৪ ঘণ্টা পর আবার চেষ্টা করুন।"
+          : "You have reached your 24-hour limit of 2 AI product checks for this account. Please try again later."
       );
       return;
     }
@@ -135,7 +179,10 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
     try {
       const res = await fetch(`${API_BASE}/api/ai/check-product-condition`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(userId && { "x-user-id": String(userId) }),
+        },
         body: JSON.stringify({
           images,
           image: images[0],
@@ -149,25 +196,52 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
 
       if (res.status === 429 || data.limitReached) {
         setRemainingChecks(0);
+        if (storageKey) {
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({
+              remaining: 0,
+              resetAt: data.resetAt || Date.now() + TWENTY_FOUR_HOURS_MS,
+            })
+          );
+        }
         throw new Error(data.message);
       }
 
       if (!res.ok) {
         throw new Error(
           data.message ||
-            (isBangla ? "AI বিশ্লেষণ ব্যর্থ হয়েছে" : "AI analysis failed")
+            (isBangla ? "AI বিশ্লেষণ ব্যর্থ হয়েছে" : "AI analysis failed")
         );
       }
 
-      if (typeof data.remainingChecks === "number") {
-        setRemainingChecks(data.remainingChecks);
+      const nextRemaining =
+        typeof data.remainingChecks === "number"
+          ? data.remainingChecks
+          : Math.max(0, remainingChecks - 1);
+
+      setRemainingChecks(nextRemaining);
+
+      if (storageKey) {
+        const existingLocal = readLocalUserLimit(storageKey);
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            remaining: nextRemaining,
+            resetAt:
+              data.resetAt ||
+              existingLocal?.resetAt ||
+              Date.now() + TWENTY_FOUR_HOURS_MS,
+          })
+        );
       }
+
       setResult(data);
     } catch (err) {
       setError(
         err.message ||
           (isBangla
-            ? "AI ইন্সপেকশনের সময় একটি সমস্যা হয়েছে।"
+            ? "AI ইন্সপেকশনের সময় একটি সমস্যা হয়েছে।"
             : "Something went wrong during AI inspection.")
       );
     } finally {
@@ -204,7 +278,7 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-2">
             <ScanSearch className="w-3.5 h-3.5" />
             {isBangla
-              ? "AI ভিশন কোয়ালিটি ইন্সপেক্টর"
+              ? "AI ভিশন কোয়ালিটি ইন্সপেক্টর"
               : "AI Vision Quality Inspector"}
           </div>
           <h1 className="text-2xl font-bold text-gray-900">
@@ -221,7 +295,7 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
                   অব্যবহৃত (Unused), নতুনের মতো (New Likely), ব্যবহৃত (Used), নাকি
                   ক্ষতিগ্রস্ত (Damaged)
                 </span>{" "}
-                তা বিস্তারিত কারণসহ জানিয়ে দেবে।
+                তা বিস্তারিত কারণসহ জানিয়ে দেবে।
               </>
             ) : (
               <>
@@ -304,7 +378,7 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
                 <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
                 <p className="text-xs font-semibold text-gray-700">
                   {isBangla
-                    ? "এখানে একাধিক ছবি ড্র্যাগ করে ছাড়ুন, অথবা নিচের বাটনে ক্লিক করুন"
+                    ? "এখানে একাধিক ছবি ড্র্যাগ করে ছাড়ুন, অথবা নিচের বাটনে ক্লিক করুন"
                     : "Drag & drop multiple product images here, or click below"}
                 </p>
                 <p className="text-[11px] text-gray-400 mt-1">
@@ -394,7 +468,7 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 {isBangla
-                  ? "AI দিয়ে পণ্য যাচাই করা হচ্ছে..."
+                  ? "AI দিয়ে পণ্য যাচাই করা হচ্ছে..."
                   : "Inspecting Product with AI..."}
               </>
             ) : remainingChecks === 0 ? (
@@ -459,7 +533,7 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5 flex items-center gap-1.5">
                   <Info className="w-4 h-4 text-[#4f5bd5]" />
                   {isBangla
-                    ? `কেন AI "${result.condition}" ফলাফল দিয়েছে`
+                    ? `কেন AI "${result.condition}" ফলাফল দিয়েছে`
                     : `Why AI Predicted "${result.condition}"`}
                 </h3>
                 <p className="text-sm text-gray-800 leading-relaxed">
@@ -522,7 +596,7 @@ const AiProductCheck = ({ user: propUser, maxImages = 5 }) => {
 
           <div className="mt-6 pt-3 border-t border-gray-100 text-[11px] text-gray-400">
             {isBangla
-              ? "Zhipu Vision AI দ্বারা চালিত • ক্রেতা ও বিক্রেতাদের পণ্যের মান যাচাইয়ে সহায়ক"
+              ? "Zhipu Vision AI দ্বারা চালিত • ক্রেতা ও বিক্রেতাদের পণ্যের মান যাচাইয়ে সহায়ক"
               : "Powered by Zhipu Vision AI • Helps buyers & sellers verify surplus material quality"}
           </div>
         </div>
