@@ -7,8 +7,12 @@ require("dotenv").config();
 const connectDB = require("./config/database");
 const repo = require("./repositories/base.repository");
 const otpRoutes = require("./routes/otp.routes");
-const dailyCheckUsage = new Map(); // Format: "userId_YYYY-MM-DD" => count
+
+// Per-User 24-Hour Rate Limit Store: Map<userId, { count: number, resetAt: number }>
+const dailyCheckUsage = new Map();
 const DAILY_CHECK_LIMIT = 2;
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
 const app = express();
 const port = process.env.PORT || 5000;
 
@@ -91,45 +95,69 @@ Instructions:
   }
 });
 
-// Zhipu AI Product Condition Checking Route
-// Zhipu AI Product Condition Checking Route (Auto-Model Discovery + Fallback)
-
-const getTodayUsageKey = (req) => {
-  const userIdentifier =
+// Per-User Helper: প্রতিটি ইউজারের আলাদা আইডি ও রোলিং ২৪ ঘণ্টার রেকর্ড নেওয়া
+const getUserRateRecord = (req) => {
+  const rawUserId =
     req.body?.userId ||
     req.query?.userId ||
-    req.headers["x-user-id"] ||
-    req.ip ||
-    "guest";
-  const today = new Date().toISOString().split("T")[0]; // e.g., "2026-12-03"
-  return `${userIdentifier}_${today}`;
+    req.headers["x-user-id"];
+
+  // ইউজার আইডি থাকলে সেটাই কী হবে, নাহলে IP ফলব্যাক
+  const userKey =
+    rawUserId && String(rawUserId).trim() !== ""
+      ? `user_${String(rawUserId).trim()}`
+      : `ip_${req.ip || "guest"}`;
+
+  const now = Date.now();
+  const existing = dailyCheckUsage.get(userKey);
+
+  // কোনো রেকর্ড না থাকলে বা ২৪ ঘণ্টা পার হয়ে গেলে রিসেট
+  if (!existing || now > existing.resetAt) {
+    dailyCheckUsage.delete(userKey);
+    return {
+      userKey,
+      count: 0,
+      resetAt: now + TWENTY_FOUR_HOURS_MS,
+    };
+  }
+
+  return {
+    userKey,
+    count: existing.count,
+    resetAt: existing.resetAt,
+  };
 };
 
+// GET: নির্দিষ্ট ইউজারের আজকের অবশিষ্ট লিমিট চেক
 app.get("/api/ai/check-limit", (req, res) => {
-  const key = getTodayUsageKey(req);
-  const used = dailyCheckUsage.get(key) || 0;
+  const { count, resetAt } = getUserRateRecord(req);
   res.json({
     limit: DAILY_CHECK_LIMIT,
-    used,
-    remaining: Math.max(0, DAILY_CHECK_LIMIT - used),
+    used: count,
+    remaining: Math.max(0, DAILY_CHECK_LIMIT - count),
+    resetAt,
   });
 });
 
-// Zhipu AI Product Condition Checking Route (Daily 2 Checks Limit সহ)
+// POST: Zhipu AI Product Condition Checking (Per User 2 Checks / 24h)
 app.post("/api/ai/check-product-condition", async (req, res) => {
   try {
-    const usageKey = getTodayUsageKey(req);
-    const currentUsage = dailyCheckUsage.get(usageKey) || 0;
+    const { userKey, count: currentUsage, resetAt } = getUserRateRecord(req);
 
-    // ১. দৈনিক ২ বারের লিমিট শেষ হয়ে গেলে ব্লক করবে
+    // ১. ওই নির্দিষ্ট ইউজারের ২ বারের লিমিট শেষ হয়ে গেলে ব্লক করবে
     if (currentUsage >= DAILY_CHECK_LIMIT) {
+      const remainingHours = Math.max(
+        1,
+        Math.ceil((resetAt - Date.now()) / (1000 * 60 * 60))
+      );
       return res.status(429).json({
         limitReached: true,
         remaining: 0,
+        resetAt,
         message:
           req.body?.language === "bn"
-            ? "আপনার আজকের ২ বার AI প্রোডাক্ট চেকিং লিমিট শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।"
-            : "You have reached your daily limit of 2 AI product checks. Please try again tomorrow.",
+            ? `আপনার অ্যাকাউন্টের ২৪ ঘণ্টার ২ বার লিমিট শেষ হয়ে গেছে। প্রায় ${remainingHours} ঘণ্টা পর আবার চেষ্টা করুন।`
+            : `You have reached your 24-hour limit of 2 AI checks for your account. Try again in ~${remainingHours} hour(s).`,
       });
     }
 
@@ -183,7 +211,6 @@ Return ONLY a raw JSON object (no markdown, no extra text):
   ]
 }`;
 
-    // আপনার API Key-তে অ্যাক্টিভ মডেল অটো-ফেচ করা
     let dynamicModels = [];
     try {
       const modelsRes = await fetch("https://api.z.ai/api/paas/v4/models", {
@@ -268,13 +295,17 @@ Return ONLY a raw JSON object (no markdown, no extra text):
 
     const parsedResult = JSON.parse(jsonMatch[0]);
 
-    // ২. শুধুমাত্র সফলভাবে রেজাল্ট পেলে ইউজারের আজকের কাউন্ট ১ বাড়ানো
+    // ২. শুধুমাত্র সফলভাবে রেজাল্ট পেলে এই নির্দিষ্ট ইউজারের কাউন্ট ১ বাড়ানো
     const updatedUsage = currentUsage + 1;
-    dailyCheckUsage.set(usageKey, updatedUsage);
+    dailyCheckUsage.set(userKey, {
+      count: updatedUsage,
+      resetAt,
+    });
 
     return res.json({
       ...parsedResult,
       remainingChecks: Math.max(0, DAILY_CHECK_LIMIT - updatedUsage),
+      resetAt,
     });
   } catch (error) {
     console.error("AI Product Check Error:", error);
@@ -304,7 +335,6 @@ app.get("/:target", async (req, res) => {
       neededBy,
     } = req.query;
 
-    // যদি ?page= পাঠানো হয়, তবে ডাটাবেস থেকে ২০টি করে পেজিনেটেড রেজাল্ট দেবে
     if (page) {
       const result = await repo.getPaginated(req.params.target, {
         page,
@@ -322,7 +352,6 @@ app.get("/:target", async (req, res) => {
       return res.send(result);
     }
 
-    // বাকি পেজগুলোর জন্য আগের মতোই সব ডেটা দেবে
     const items = await repo.getAll(req.params.target);
     res.send(items);
   } catch (err) {
