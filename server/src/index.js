@@ -2,13 +2,62 @@ const dns = require("dns");
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 const express = require("express");
 const cors = require("cors");
+const mongoose = require("mongoose");
 require("dotenv").config();
 
 const connectDB = require("./config/database");
 const repo = require("./repositories/base.repository");
 const otpRoutes = require("./routes/otp.routes");
+const Material = require("./models/material.model");
+const User = require("./models/user.model");
+const checkNotSuspended = require("./middleware/checkSuspended");
+const { evaluateRiskWithAI } = require("./utils/aiRiskDetector");
 
-// Per-User 24-Hour Rate Limit Store: Map<userId, { count: number, resetAt: number }>
+const findUserByAnyId = async (userId) => {
+  if (!userId) return null;
+  const strId = String(userId).trim();
+  const conditions = [{ id: strId }];
+  if (mongoose.Types.ObjectId.isValid(strId)) {
+    conditions.push({ _id: strId });
+  }
+  return await User.findOne({ $or: conditions }).lean();
+};
+
+const sanitizeImageRefs = (images) => {
+  if (!Array.isArray(images)) return [];
+  return images
+    .filter((img) => typeof img === "string" && img.trim() !== "")
+    .map((img) => (img.startsWith("data:image") ? "[uploaded_image]" : img.slice(0, 120)));
+};
+
+const isAdminTarget = (target) => {
+  const t = String(target || "").toLowerCase();
+  return t === "flaggeditems" || t === "flagged_items";
+};
+
+const requireAdminForFlagged = async (req, res, next) => {
+  if (!isAdminTarget(req.params.target)) return next();
+
+  const requesterId =
+    req.user?.id ||
+    req.headers["x-user-id"] ||
+    req.query?.adminId ||
+    req.body?.adminId;
+
+  const requester = await findUserByAnyId(requesterId);
+  const isAdmin =
+    requester &&
+    (String(requester.role || "").toLowerCase() === "admin" ||
+      String(requester.accountType || "").toLowerCase() === "admin");
+
+  if (!isAdmin) {
+    return res.status(403).json({
+      error: "Forbidden: Admin access required for flagged items.",
+    });
+  }
+  next();
+};
+
 const dailyCheckUsage = new Map();
 const DAILY_CHECK_LIMIT = 2;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
@@ -21,7 +70,7 @@ app.use(express.json({ limit: "15mb" }));
 app.use("/api/otp", otpRoutes);
 
 // Zhipu AI Recommendation Route
-app.post("/api/ai/recommend-matches", async (req, res) => {
+app.post("/api/ai/recommend-matches", checkNotSuspended, async (req, res) => {
   try {
     const { requirements, listings } = req.body;
 
@@ -95,14 +144,12 @@ Instructions:
   }
 });
 
-// Per-User Helper: প্রতিটি ইউজারের আলাদা আইডি ও রোলিং ২৪ ঘণ্টার রেকর্ড নেওয়া
 const getUserRateRecord = (req) => {
   const rawUserId =
     req.body?.userId ||
     req.query?.userId ||
     req.headers["x-user-id"];
 
-  // ইউজার আইডি থাকলে সেটাই কী হবে, নাহলে IP ফলব্যাক
   const userKey =
     rawUserId && String(rawUserId).trim() !== ""
       ? `user_${String(rawUserId).trim()}`
@@ -111,7 +158,6 @@ const getUserRateRecord = (req) => {
   const now = Date.now();
   const existing = dailyCheckUsage.get(userKey);
 
-  // কোনো রেকর্ড না থাকলে বা ২৪ ঘণ্টা পার হয়ে গেলে রিসেট
   if (!existing || now > existing.resetAt) {
     dailyCheckUsage.delete(userKey);
     return {
@@ -128,7 +174,6 @@ const getUserRateRecord = (req) => {
   };
 };
 
-// GET: নির্দিষ্ট ইউজারের আজকের অবশিষ্ট লিমিট চেক
 app.get("/api/ai/check-limit", (req, res) => {
   const { count, resetAt } = getUserRateRecord(req);
   res.json({
@@ -139,12 +184,10 @@ app.get("/api/ai/check-limit", (req, res) => {
   });
 });
 
-// POST: Zhipu AI Product Condition Checking (Per User 2 Checks / 24h)
-app.post("/api/ai/check-product-condition", async (req, res) => {
+app.post("/api/ai/check-product-condition", checkNotSuspended, async (req, res) => {
   try {
     const { userKey, count: currentUsage, resetAt } = getUserRateRecord(req);
 
-    // ১. ওই নির্দিষ্ট ইউজারের ২ বারের লিমিট শেষ হয়ে গেলে ব্লক করবে
     if (currentUsage >= DAILY_CHECK_LIMIT) {
       const remainingHours = Math.max(
         1,
@@ -156,7 +199,7 @@ app.post("/api/ai/check-product-condition", async (req, res) => {
         resetAt,
         message:
           req.body?.language === "bn"
-            ? `আপনার অ্যাকাউন্টের ২৪ ঘণ্টার ২ বার লিমিট শেষ হয়ে গেছে। প্রায় ${remainingHours} ঘণ্টা পর আবার চেষ্টা করুন।`
+            ? `আপনার অ্যাকাউন্টের ২৪ ঘণ্টার ২ বার লিমিট শেষ হয়ে গেছে। প্রায় ${remainingHours} ঘণ্টা পর আবার চেষ্টা করুন।`
             : `You have reached your 24-hour limit of 2 AI checks for your account. Try again in ~${remainingHours} hour(s).`,
       });
     }
@@ -295,7 +338,6 @@ Return ONLY a raw JSON object (no markdown, no extra text):
 
     const parsedResult = JSON.parse(jsonMatch[0]);
 
-    // ২. শুধুমাত্র সফলভাবে রেজাল্ট পেলে এই নির্দিষ্ট ইউজারের কাউন্ট ১ বাড়ানো
     const updatedUsage = currentUsage + 1;
     dailyCheckUsage.set(userKey, {
       count: updatedUsage,
@@ -319,7 +361,8 @@ app.get("/", (req, res) => {
   res.send("Construction Surplus Platform Server is running!");
 });
 
-app.get("/:target", async (req, res) => {
+// Dynamic GET /:target (flaggedItems-এ Admin Guard প্রযোজ্য)
+app.get("/:target", requireAdminForFlagged, async (req, res) => {
   try {
     const {
       page,
@@ -359,31 +402,163 @@ app.get("/:target", async (req, res) => {
   }
 });
 
-app.post("/:target", async (req, res) => {
+// Dynamic POST /:target
+app.post("/:target", checkNotSuspended, async (req, res) => {
   try {
+    const target = req.params.target.toLowerCase();
     const newItem = await repo.create(req.params.target, req.body);
+
+    if (target === "listings" || target === "materials") {
+      const {
+        title,
+        category,
+        pricePerUnit,
+        price,
+        quantity,
+        unit,
+        images,
+        sellerId,
+      } = req.body;
+      const itemPrice = Number(pricePerUnit || price || 0);
+      const sellerLookupId = sellerId || newItem?.sellerId;
+
+      if (sellerLookupId) {
+        const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000);
+        const recentCount = await Material.countDocuments({
+          sellerId: String(sellerLookupId),
+          createdAt: { $gte: tenMinsAgo },
+        });
+
+        const sameCatItems = await Material.find({
+          category,
+          _id: { $ne: newItem._id },
+        })
+          .select("pricePerUnit price")
+          .limit(20)
+          .lean();
+
+        const avgPrice =
+          sameCatItems.length > 0
+            ? sameCatItems.reduce(
+                (sum, i) => sum + Number(i.pricePerUnit || i.price || 0),
+                0
+              ) / sameCatItems.length
+            : itemPrice;
+
+        const duplicateImg =
+          Array.isArray(images) && images.length > 0
+            ? await Material.findOne({
+                _id: { $ne: newItem._id },
+                images: { $in: images },
+              })
+                .select("_id")
+                .lean()
+            : null;
+
+        const priceDiffPercent =
+          avgPrice > 0 && itemPrice > 0
+            ? Math.round(((avgPrice - itemPrice) / avgPrice) * 100)
+            : 0;
+
+        const isSpam = recentCount > 3;
+        const isTooCheap = priceDiffPercent >= 50;
+        const hasDupImg = Boolean(duplicateImg);
+
+        if (isSpam || isTooCheap || hasDupImg) {
+          const seller = await findUserByAnyId(sellerLookupId);
+          const actorId = seller?.id || String(sellerLookupId);
+          evaluateRiskWithAI({
+            type: "listing",
+            title: `${title || "Listing"}${quantity ? `, ${quantity} ${unit || ""}` : ""}`,
+            listingId: newItem._id,
+            sellerId: actorId,
+            sellerName: `User #${String(actorId).slice(-6)}`,
+            images: sanitizeImageRefs(images),
+            activityContext: {
+              event: "Suspicious Listing Creation",
+              priceDiffPercent,
+              postsIn10Mins: recentCount,
+              samePhotoUsedBefore: hasDupImg,
+            },
+          });
+        }
+      }
+    }
+
     res.status(201).send(newItem);
   } catch (err) {
     res.status(500).send({ error: err.message });
   }
 });
 
+// Dynamic PATCH / PUT /:target/:id (flaggedItems-এ Admin Guard প্রযোজ্য)
 const handleUpdate = async (req, res) => {
   try {
+    const target = req.params.target.toLowerCase();
     const updated = await repo.updateById(
       req.params.target,
       req.params.id,
       req.body
     );
+
+    if (!updated) {
+      return res.status(404).send({ error: "Record not found" });
+    }
+
+    if (
+      target === "orders" &&
+      req.body?.status === "cancelled" &&
+      updated?.buyerId
+    ) {
+      const buyer = await findUserByAnyId(updated.buyerId);
+      const actorId = buyer?.id || String(updated.buyerId);
+      evaluateRiskWithAI({
+        type: "account",
+        title: `Order Cancelled (User #${String(actorId).slice(-6)})`,
+        sellerId: actorId,
+        sellerName: `User #${String(actorId).slice(-6)}`,
+        activityContext: {
+          event: "Order Cancellation",
+          orderRef: String(req.params.id).slice(-6),
+        },
+      });
+    }
+
+    if (
+      (target === "listings" || target === "materials") &&
+      (req.body?.quantity !== undefined || req.body?.pricePerUnit !== undefined) &&
+      updated?.sellerId
+    ) {
+      const seller = await findUserByAnyId(updated.sellerId);
+      const actorId = seller?.id || String(updated.sellerId);
+      const safeChanges = {};
+      if (req.body?.quantity !== undefined) safeChanges.quantity = req.body.quantity;
+      if (req.body?.pricePerUnit !== undefined)
+        safeChanges.pricePerUnit = req.body.pricePerUnit;
+
+      evaluateRiskWithAI({
+        type: "listing",
+        title: `${updated.title || "Listing"}`,
+        listingId: updated._id,
+        sellerId: actorId,
+        sellerName: `User #${String(actorId).slice(-6)}`,
+        images: sanitizeImageRefs(updated.images),
+        activityContext: {
+          event: "Listing Quantity or Price Updated",
+          changes: safeChanges,
+        },
+      });
+    }
+
     res.send(updated);
   } catch (err) {
     res.status(500).send({ error: err.message });
   }
 };
-app.patch("/:target/:id", handleUpdate);
-app.put("/:target/:id", handleUpdate);
+app.patch("/:target/:id", requireAdminForFlagged, handleUpdate);
+app.put("/:target/:id", requireAdminForFlagged, handleUpdate);
 
-app.delete("/:target/:id", async (req, res) => {
+app.delete("/:target/:id", requireAdminForFlagged, async (req, res) => {
   try {
     const deleted = await repo.deleteById(req.params.target, req.params.id);
     res.send(deleted);
