@@ -16,110 +16,89 @@ const AdminDashboard = () => {
     const fetchAdminData = async () => {
       setLoading(true);
       try {
-        const [listingsData, usersData] = await Promise.all([
+        const [listingsData, usersData, dbFlaggedData] = await Promise.all([
           handleApiAction({ action: "GET", target: "listings" }),
           handleApiAction({ action: "GET", target: "users" }),
+          handleApiAction({ action: "GET", target: "flaggedItems" }).catch(
+            () => []
+          ),
         ]);
 
         const safeListings = Array.isArray(listingsData) ? listingsData : [];
         const safeUsers = Array.isArray(usersData) ? usersData : [];
+        const safeDbFlagged = Array.isArray(dbFlaggedData) ? dbFlaggedData : [];
 
         setListings(safeListings);
         setUsers(safeUsers);
 
-        const mappedFlagged = safeListings
+        const aiFlaggedMapped = safeDbFlagged.map((doc) => {
+          const seller = safeUsers.find(
+            (u) => String(u.id || u._id) === String(doc.sellerId)
+          );
+          return {
+            id: doc.id || String(doc._id),
+            type: doc.type || "listing",
+            listingId: doc.listingId || null,
+            title: doc.title || "Suspicious Activity",
+            sellerName:
+              doc.sellerName ||
+              (seller
+                ? `User #${String(seller.id || seller._id).slice(-6)}`
+                : doc.sellerId
+                ? `User #${String(doc.sellerId).slice(-6)}`
+                : "Anonymous"),
+            sellerId: doc.sellerId || null,
+            riskScore: doc.riskScore ?? 75,
+            level: doc.level || "High",
+            reviewStatus: doc.reviewStatus || "Open",
+            reasons:
+              Array.isArray(doc.reasons) && doc.reasons.length > 0
+                ? doc.reasons
+                : ["Flagged by AI security monitor"],
+            occurDetails: doc.occurDetails || "",
+            images: Array.isArray(doc.images) ? doc.images : [],
+            raw: doc,
+          };
+        });
+
+        const listingFlaggedMapped = safeListings
           .filter(
             (item) =>
               item.isSuspicious || item.status === "flagged" || item.riskLevel
+          )
+          .filter(
+            (item) =>
+              !aiFlaggedMapped.some(
+                (f) =>
+                  String(f.listingId || f.id) === String(item.id || item._id)
+              )
           )
           .map((item) => {
             const seller = safeUsers.find(
               (u) => String(u.id || u._id) === String(item.sellerId)
             );
+            const refId = seller?.id || seller?._id || item.sellerId;
             return {
               id: item.id || item._id,
               type: "listing",
-              title: `${item.title}, ${item.quantity} ${item.unit}`,
-              sellerName: seller ? seller.name : `Seller #${item.sellerId}`,
+              listingId: item.id || item._id,
+              title: `${item.title}${
+                item.quantity ? `, ${item.quantity} ${item.unit || ""}` : ""
+              }`,
+              sellerName: refId ? `User #${String(refId).slice(-6)}` : "Seller",
               sellerId: item.sellerId,
               riskScore: item.riskScore || 82,
               level: item.riskLevel || "High",
               reviewStatus: item.reviewStatus || "Open",
               reasons: item.flagReasons || [
-                "Price far below the typical price",
-                "Same photo used in another listing",
-                "Quantity changed several times",
+                "Suspicious listing activity detected",
               ],
               images: item.images || [],
               raw: item,
             };
           });
 
-        const finalItems =
-          mappedFlagged.length > 0
-            ? mappedFlagged
-            : [
-                {
-                  id: "l201",
-                  type: "listing",
-                  title: "Red Bricks, 2,000 pcs",
-                  sellerName: "[Seller A]",
-                  sellerId: "u101",
-                  riskScore: 88,
-                  level: "High",
-                  reviewStatus: "Open",
-                  reasons: [
-                    "Price far below the typical price",
-                    "Same photo used in another listing",
-                    "Quantity changed several times",
-                  ],
-                  images: [],
-                },
-                {
-                  id: "l202",
-                  type: "listing",
-                  title: "Cement, 80 bags",
-                  sellerName: "[Seller B]",
-                  sellerId: "u101",
-                  riskScore: 64,
-                  level: "Medium",
-                  reviewStatus: "Open",
-                  reasons: [
-                    "Unusual bulk discount compared to local market",
-                    "New account posting high-value inventory",
-                  ],
-                  images: [],
-                },
-                {
-                  id: "u103",
-                  type: "account",
-                  title: "Seller account [C]",
-                  sellerName: "—",
-                  sellerId: "u103",
-                  riskScore: 59,
-                  level: "Medium",
-                  reviewStatus: "Open",
-                  reasons: [
-                    "Multiple phone numbers linked to same device",
-                    "Incomplete company verification documents",
-                  ],
-                  images: [],
-                },
-                {
-                  id: "l204",
-                  type: "listing",
-                  title: "PVC Pipe, 40 m",
-                  sellerName: "[Seller D]",
-                  sellerId: "u104",
-                  riskScore: 24,
-                  level: "Low",
-                  reviewStatus: "Closed",
-                  reasons: ["Minor keyword mismatch in description"],
-                  images: [],
-                },
-              ];
-
-        setFlaggedItems(finalItems);
+        setFlaggedItems([...aiFlaggedMapped, ...listingFlaggedMapped]);
       } catch (error) {
         console.error("Failed to fetch admin data:", error);
       } finally {

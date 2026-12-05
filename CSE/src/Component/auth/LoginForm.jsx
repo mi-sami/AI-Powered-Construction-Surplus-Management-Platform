@@ -1,6 +1,7 @@
 import React from "react";
 import { useForm } from "react-hook-form";
 import { Sparkles } from "lucide-react";
+import { Link } from "react-router-dom";
 
 const LoginForm = ({ onSubmit, loading, error, onSwitchToRegister }) => {
   const {
@@ -92,12 +93,12 @@ const LoginForm = ({ onSubmit, loading, error, onSwitchToRegister }) => {
             <span className="text-xs text-gray-600">Keep me signed in</span>
           </label>
 
-          <a
-            href="#forgot-password"
-            className="text-xs font-semibold text-purple-700 hover:text-purple-900 hover:underline"
-          >
-            Forgot password?
-          </a>
+         <Link
+  to="/forgot-password"
+  className="text-xs font-semibold text-purple-700 hover:text-purple-900 hover:underline"
+>
+  Forgot password?
+</Link>
         </div>
 
         <div className="pt-2 flex justify-center">

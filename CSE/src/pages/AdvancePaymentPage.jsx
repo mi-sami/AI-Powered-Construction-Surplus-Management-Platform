@@ -8,8 +8,12 @@ import { handleApiAction } from "../Utils/ApiHandler";
 import PaymentSummaryCard from "../Component/AdvancePayment/PaymentSummaryCard";
 import PaymentMethodSelector from "../Component/AdvancePayment/PaymentMethodSelector";
 
+// ভবিষ্যতে bKash/Nagad/SSLCommerz API নিলে শুধু এটি true করে দেবেন
+export const IS_PAYMENT_GATEWAY_ENABLED = false;
+
 const AdvancePaymentPage = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isBangla = i18n.language?.startsWith("bn");
   const { id } = useParams();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -19,12 +23,13 @@ const AdvancePaymentPage = () => {
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [selectedMethod, setSelectedMethod] = useState("bKash");
+  const [selectedMethod, setSelectedMethod] = useState(
+    IS_PAYMENT_GATEWAY_ENABLED ? "bKash" : "Cash on Delivery"
+  );
   const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     const loadListing = async () => {
-      // ১. প্রথমে Redux স্টোর থেকে প্রোডাক্ট খোঁজা
       if (reduxListings.length > 0) {
         const foundInRedux = reduxListings.find(
           (item) =>
@@ -37,7 +42,6 @@ const AdvancePaymentPage = () => {
         }
       }
 
-      // ২. Redux-এ না থাকলে handleApiAction দিয়ে লিস্টিং আনা
       try {
         const allListings = await handleApiAction({
           action: "GET",
@@ -91,12 +95,14 @@ const AdvancePaymentPage = () => {
 
   const productId = product.id || product._id;
 
-  // মূল্য হিসাব
+  // মূল্য হিসাব: গেটওয়ে বন্ধ থাকলে এখন অগ্রিম ০ টাকা ধরা হবে
   const totalAmount =
     Number(product.totalPrice) ||
     Number(product.quantity || 1) * Number(product.pricePerUnit || 0);
 
-  const currentAdvance = Number(product.advanceAmount || 0);
+  const currentAdvance = IS_PAYMENT_GATEWAY_ENABLED
+    ? Number(product.advanceAmount || 0)
+    : 0;
   const dueBalance = Math.max(0, totalAmount - currentAdvance);
 
   const handleConfirmOrder = async () => {
@@ -105,7 +111,9 @@ const AdvancePaymentPage = () => {
       const now = new Date();
       const orderId = `ORD-${Date.now()}`;
       const receiptNo = `REC-${Math.floor(100000 + Math.random() * 900000)}`;
-      const transactionId = `TXN-${Date.now().toString().slice(-8)}`;
+      const transactionId = IS_PAYMENT_GATEWAY_ENABLED
+        ? `TXN-${Date.now().toString().slice(-8)}`
+        : "N/A (No Advance)";
       const formattedDateTime = now.toLocaleString("en-GB", {
         day: "2-digit",
         month: "short",
@@ -125,14 +133,16 @@ const AdvancePaymentPage = () => {
         quantity: Number(product.quantity || 1),
         unit: product.unit || "unit",
         unitPrice: Number(product.pricePerUnit || 0),
-        buyerId: user?.id || "buyer_1",
+        buyerId: user?.id || user?._id || "buyer_1",
         buyerName: user?.name || "Buyer",
         sellerId: product.sellerId,
         sellerName: product.sellerName,
         totalAmount,
         advancePaid: currentAdvance,
         dueBalance,
-        paymentMethod: selectedMethod,
+        paymentMethod: IS_PAYMENT_GATEWAY_ENABLED
+          ? selectedMethod
+          : "Pay on Delivery (No Advance)",
         orderStatus: "confirmed",
         status: "confirmed",
         createdAt: now.toISOString().split("T")[0],
@@ -145,7 +155,7 @@ const AdvancePaymentPage = () => {
         payload: newOrder,
       });
 
-      // ২. সেলারের কাছে Order Confirm ও Receipt-এর নোটিফিকেশন পাঠানো
+      // ২. সেলারের কাছে Order Confirm নোটিফিকেশন পাঠানো
       await handleApiAction({
         action: "ADD",
         target: "notifications",
@@ -156,7 +166,9 @@ const AdvancePaymentPage = () => {
           orderId: orderId,
           receiptNo: receiptNo,
           listingId: productId,
-          title: t("advancePayment.notifTitle"),
+          title: t("advancePayment.notifTitle", {
+            defaultValue: isBangla ? "নতুন অর্ডার কনফার্ম হয়েছে" : "New Order Confirmed",
+          }),
           message: t("advancePayment.notifMessage", {
             buyerName: user?.name || "A buyer",
             title: product.title,
@@ -167,7 +179,7 @@ const AdvancePaymentPage = () => {
         },
       });
 
-      // ৩. বায়ারকে সরাসরি Payment Receipt পেজে নিয়ে যাওয়া
+      // ৩. বায়ারকে সরাসরি Payment Receipt পেজে নিয়ে যাওয়া
       navigate(`/receipt/${orderId}`);
     } catch (error) {
       console.error("Order confirmation error:", error);
@@ -189,7 +201,11 @@ const AdvancePaymentPage = () => {
         </button>
 
         <h1 className="text-xl font-bold text-gray-900 mb-5">
-          {t("advancePayment.title")}
+          {IS_PAYMENT_GATEWAY_ENABLED
+            ? t("advancePayment.title")
+            : isBangla
+            ? "অর্ডার কনফার্মেশন"
+            : "Order Confirmation"}
         </h1>
 
         <PaymentSummaryCard
@@ -205,10 +221,8 @@ const AdvancePaymentPage = () => {
           onSelectMethod={setSelectedMethod}
           onConfirmOrder={handleConfirmOrder}
           paying={paying}
+          gatewayEnabled={IS_PAYMENT_GATEWAY_ENABLED}
         />
-
-        {/* Pricing Summary */}
-        
       </div>
     </div>
   );

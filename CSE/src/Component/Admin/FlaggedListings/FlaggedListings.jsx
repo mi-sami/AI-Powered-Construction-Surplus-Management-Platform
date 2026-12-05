@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { handleApiAction } from "../../../Utils/ApiHandler";
 
 const FlaggedListings = ({
-  flaggedItems,
+  flaggedItems = [],
   setFlaggedItems,
   listings = [],
   setListings,
@@ -13,11 +13,15 @@ const FlaggedListings = ({
   const [actionMessage, setActionMessage] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
 
+  const safeFlaggedItems = Array.isArray(flaggedItems) ? flaggedItems : [];
+
   useEffect(() => {
-    if (flaggedItems.length > 0 && !selectedItem) {
-      setSelectedItem(flaggedItems[0]);
+    if (safeFlaggedItems.length > 0 && !selectedItem) {
+      setSelectedItem(safeFlaggedItems[0]);
     }
-  }, [flaggedItems, selectedItem]);
+  }, [safeFlaggedItems, selectedItem]);
+
+  const getItemId = (item) => item?.id || item?._id;
 
   const renderLevelBadge = (level) => {
     const normalized = level?.toLowerCase();
@@ -48,15 +52,18 @@ const FlaggedListings = ({
     setActionMessage("");
 
     let hiddenCount = 0;
+    const currentItemId = getItemId(selectedItem);
 
     try {
       if (selectedItem.type === "listing") {
+        const listingTargetId = selectedItem.listingId || currentItemId;
+
         if (actionType === "approve" || actionType === "false_positive") {
           await handleApiAction({
             action: "EDIT",
             target: "listings",
             payload: {
-              id: selectedItem.id,
+              id: listingTargetId,
               status: "available",
               isSuspicious: false,
               reviewStatus: "Closed",
@@ -66,7 +73,7 @@ const FlaggedListings = ({
           if (setListings) {
             setListings((prev) =>
               prev.map((l) =>
-                String(l.id || l._id) === String(selectedItem.id)
+                String(l.id || l._id) === String(listingTargetId)
                   ? { ...l, status: "available", isSuspicious: false }
                   : l
               )
@@ -77,7 +84,7 @@ const FlaggedListings = ({
             action: "EDIT",
             target: "listings",
             payload: {
-              id: selectedItem.id,
+              id: listingTargetId,
               status: "rejected",
               isSuspicious: true,
               reviewStatus: "Closed",
@@ -87,7 +94,7 @@ const FlaggedListings = ({
           if (setListings) {
             setListings((prev) =>
               prev.map((l) =>
-                String(l.id || l._id) === String(selectedItem.id)
+                String(l.id || l._id) === String(listingTargetId)
                   ? { ...l, status: "rejected", isSuspicious: true }
                   : l
               )
@@ -106,6 +113,20 @@ const FlaggedListings = ({
             lastWarnedAt: new Date().toISOString(),
           },
         });
+
+        if (setUsers) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              String(u.id || u._id) === String(selectedItem.sellerId)
+                ? {
+                    ...u,
+                    warningCount: (Number(u.warningCount) || 0) + 1,
+                    lastWarnedAt: new Date().toISOString(),
+                  }
+                : u
+            )
+          );
+        }
       }
 
       if (actionType === "suspend" && selectedItem.sellerId) {
@@ -173,16 +194,33 @@ const FlaggedListings = ({
           }
         }
       }
+
+      // ৩. FlaggedItem-এর স্ট্যাটাস ডাটাবেসে "Closed" করা
+      if (currentItemId) {
+        await handleApiAction({
+          action: "EDIT",
+          target: "flaggedItems",
+          payload: {
+            id: currentItemId,
+            reviewStatus: "Closed",
+            actionTaken: actionType,
+          },
+        });
+      }
     } catch (err) {
       console.warn("API update skipped or item is mock:", err);
     } finally {
       setActionLoading(false);
     }
 
-    const updatedList = flaggedItems.map((item) =>
-      item.id === selectedItem.id ? { ...item, reviewStatus: "Closed" } : item
-    );
-    setFlaggedItems(updatedList);
+    if (setFlaggedItems) {
+      const updatedList = safeFlaggedItems.map((item) =>
+        String(getItemId(item)) === String(currentItemId)
+          ? { ...item, reviewStatus: "Closed" }
+          : item
+      );
+      setFlaggedItems(updatedList);
+    }
     setSelectedItem({ ...selectedItem, reviewStatus: "Closed" });
 
     const labels = {
@@ -227,12 +265,19 @@ const FlaggedListings = ({
                       Loading flagged items...
                     </td>
                   </tr>
+                ) : safeFlaggedItems.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" className="py-8 text-center text-gray-500">
+                      No flagged listings or accounts found.
+                    </td>
+                  </tr>
                 ) : (
-                  flaggedItems.map((item) => {
-                    const isSelected = selectedItem?.id === item.id;
+                  safeFlaggedItems.map((item) => {
+                    const itemId = getItemId(item);
+                    const isSelected = getItemId(selectedItem) === itemId;
                     return (
                       <tr
-                        key={item.id}
+                        key={itemId}
                         onClick={() => {
                           setSelectedItem(item);
                           setActionMessage("");
@@ -272,7 +317,7 @@ const FlaggedListings = ({
               {selectedItem.title}
             </h2>
 
-            <div className="mt-2">
+            <div className="mt-2 flex items-center flex-wrap gap-2">
               <span
                 className={`inline-block px-3 py-0.5 text-xs font-medium rounded-full border ${
                   selectedItem.level?.toLowerCase() === "high"
@@ -284,6 +329,12 @@ const FlaggedListings = ({
               >
                 {selectedItem.level} risk
               </span>
+
+              {selectedItem.sellerId && (
+                <span className="text-[11px] font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
+                  ID: {selectedItem.sellerId}
+                </span>
+              )}
             </div>
 
             <div className="mt-5">
@@ -291,10 +342,22 @@ const FlaggedListings = ({
                 Why it was flagged
               </h3>
               <ul className="list-disc pl-5 space-y-1.5 text-xs text-gray-700">
-                {selectedItem.reasons.map((reason, idx) => (
+                {(Array.isArray(selectedItem.reasons)
+                  ? selectedItem.reasons
+                  : []
+                ).map((reason, idx) => (
                   <li key={idx}>{reason}</li>
                 ))}
               </ul>
+
+              {selectedItem.occurDetails && (
+                <div className="mt-3 p-2.5 rounded bg-gray-50 border border-gray-200 text-[11px] text-gray-600 break-words">
+                  <span className="font-semibold text-gray-800">
+                    Occurrence details:{" "}
+                  </span>
+                  {selectedItem.occurDetails}
+                </div>
+              )}
             </div>
 
             <div className="mt-5">

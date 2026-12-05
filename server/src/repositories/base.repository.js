@@ -2,13 +2,17 @@ const mongoose = require("mongoose");
 const User = require("../models/user.model");
 const Material = require("../models/material.model");
 const Project = require("../models/project.model");
+const FlaggedItem = require("../models/FlaggedItem");
 
 const indexedTargets = new Set();
 
 const getModelByTarget = (target) => {
-  if (target === "users") return User;
-  if (target === "listings" || target === "materials") return Material;
-  if (target === "orders" || target === "projects") return Project;
+  const normalized = target.toLowerCase();
+  if (normalized === "users") return User;
+  if (normalized === "listings" || normalized === "materials") return Material;
+  if (normalized === "orders" || normalized === "projects") return Project;
+  if (normalized === "flaggeditems" || normalized === "flagged_items")
+    return FlaggedItem;
 
   if (mongoose.models[target]) return mongoose.models[target];
   const dynamicSchema = new mongoose.Schema(
@@ -34,7 +38,12 @@ const ensureIndexes = async (Model, target) => {
 
 const getAll = async (target) => {
   const Model = getModelByTarget(target);
-  return await Model.find({}).lean();
+  const items = await Model.find({}).sort({ _id: -1 }).lean();
+  // প্রতিটি আইটেমে যেন ফ্রন্টএন্ডের জন্য id ফিল্ড থাকে তা নিশ্চিত করা
+  return items.map((item) => ({
+    ...item,
+    id: item.id || String(item._id),
+  }));
 };
 
 const getPaginated = async (target, options = {}) => {
@@ -47,7 +56,7 @@ const getPaginated = async (target, options = {}) => {
 
   const query = {};
 
-  // শুধু available প্রোডাক্ট ফিল্টার (যদি status পাঠানো হয়)
+  // শুধু available প্রোডাক্ট ফিল্টার (যদি status পাঠানো হয়)
   if (options.status) {
     query.status = new RegExp(`^${options.status.trim()}$`, "i");
   }
@@ -132,14 +141,20 @@ const create = async (target, data) => {
   const Model = getModelByTarget(target);
   const docData = { ...data, id: data.id || `${Date.now()}` };
   const created = await Model.create(docData);
-  return created.toObject();
+  const obj = created.toObject();
+  return { ...obj, id: obj.id || String(obj._id) };
 };
 
 const updateById = async (target, id, data) => {
   const Model = getModelByTarget(target);
   const { _id, ...updateFields } = data;
+
+  const filter = mongoose.Types.ObjectId.isValid(id)
+    ? { $or: [{ id: String(id) }, { _id: id }] }
+    : { id: String(id) };
+
   return await Model.findOneAndUpdate(
-    { id: String(id) },
+    filter,
     { $set: updateFields },
     { new: true },
   ).lean();
@@ -147,7 +162,11 @@ const updateById = async (target, id, data) => {
 
 const deleteById = async (target, id) => {
   const Model = getModelByTarget(target);
-  return await Model.findOneAndDelete({ id: String(id) }).lean();
+  const filter = mongoose.Types.ObjectId.isValid(id)
+    ? { $or: [{ id: String(id) }, { _id: id }] }
+    : { id: String(id) };
+
+  return await Model.findOneAndDelete(filter).lean();
 };
 
 module.exports = { getAll, getPaginated, create, updateById, deleteById };

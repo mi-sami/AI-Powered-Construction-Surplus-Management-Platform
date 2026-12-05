@@ -1,47 +1,73 @@
-import axios from 'axios';
+import axios from "axios";
 
-const BASE_URL = 'http://localhost:5000';
+const BASE_URL = "http://localhost:5000";
 
-/**
- * Common Dynamic API Action Handler
- * @param {Object} options
- * @param {string} options.action - 'ADD' | 'EDIT' | 'DELETE' | 'GET'
- * @param {string} options.target - 'users' | 'listings' | 'orders' | 'requirements'
- * @param {Object} [options.payload] - Data object (Must include 'id' for EDIT/DELETE)
- */
+const getActiveUserId = () => {
+  try {
+    const raw =
+      localStorage.getItem("user") || localStorage.getItem("currentUser");
+    if (!raw) return "";
+    const parsed = JSON.parse(raw);
+    return parsed?.id || parsed?._id || "";
+  } catch {
+    return "";
+  }
+};
+
 export const handleApiAction = async ({ action, target, payload = {} }) => {
   try {
     const uppercaseAction = action.toUpperCase();
+    const userId = getActiveUserId();
+    const config = userId ? { headers: { "x-user-id": String(userId) } } : {};
 
-    // 1. ADD Action (POST -> BASE_URL/target)
-    if (uppercaseAction === 'ADD') {
-      const response = await axios.post(`${BASE_URL}/${target}`, payload);
+    if (uppercaseAction === "ADD") {
+      const response = await axios.post(
+        `${BASE_URL}/${target}`,
+        payload,
+        config
+      );
       return response.data;
     }
 
-    // 2. EDIT / UPDATE Action (PATCH -> BASE_URL/target/id)
-    if (uppercaseAction === 'EDIT' || uppercaseAction === 'UPDATE') {
-      if (!payload.id) throw new Error('ID is required for EDIT action!');
-      const response = await axios.patch(`${BASE_URL}/${target}/${payload.id}`, payload);
+    if (uppercaseAction === "EDIT" || uppercaseAction === "UPDATE") {
+      if (!payload.id) throw new Error("ID is required for EDIT action!");
+      const response = await axios.patch(
+        `${BASE_URL}/${target}/${payload.id}`,
+        payload,
+        config
+      );
       return response.data;
     }
 
-    // 3. DELETE Action (DELETE -> BASE_URL/target/id)
-    if (uppercaseAction === 'DELETE') {
-      if (!payload.id) throw new Error('ID is required for DELETE action!');
-      const response = await axios.delete(`${BASE_URL}/${target}/${payload.id}`);
+    if (uppercaseAction === "DELETE") {
+      if (!payload.id) throw new Error("ID is required for DELETE action!");
+      const response = await axios.delete(
+        `${BASE_URL}/${target}/${payload.id}`,
+        config
+      );
       return response.data;
     }
 
-    // 4. GET Action (GET -> BASE_URL/target or BASE_URL/target/id)
-    if (uppercaseAction === 'GET') {
-      const url = payload.id ? `${BASE_URL}/${target}/${payload.id}` : `${BASE_URL}/${target}`;
-      const response = await axios.get(url);
+    if (uppercaseAction === "GET") {
+      const url = payload.id
+        ? `${BASE_URL}/${target}/${payload.id}`
+        : `${BASE_URL}/${target}`;
+      const response = await axios.get(url, config);
       return response.data;
     }
 
-    throw new Error('Invalid Action Type!');
+    throw new Error("Invalid Action Type!");
   } catch (error) {
+    const status = error?.response?.status;
+    const data = error?.response?.data;
+
+    if (status === 403 && data?.suspended) {
+      localStorage.removeItem("user");
+      localStorage.removeItem("currentUser");
+      localStorage.removeItem("token");
+      window.location.href = "/login";
+    }
+
     console.error(`API Handler Error [${action} on ${target}]:`, error);
     throw error;
   }
