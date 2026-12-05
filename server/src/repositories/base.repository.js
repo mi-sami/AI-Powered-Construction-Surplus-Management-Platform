@@ -1,5 +1,8 @@
-const mongoose = require("mongoose");
+const express = require("express");
+const nodemailer = require("nodemailer");
+const router = express.Router();
 const User = require("../models/user.model");
+
 const Material = require("../models/material.model");
 const Project = require("../models/project.model");
 const FlaggedItem = require("../models/FlaggedItem");
@@ -76,48 +79,84 @@ const getPaginated = async (target, options = {}) => {
   if (options.category && options.category !== "All") {
     const escapedCat = options.category.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     query.category = new RegExp(`^${escapedCat}$`, "i");
+
   }
 
-  // Brand ফিল্টার
-  if (options.brand && options.brand.trim() !== "") {
-    const escapedBrand = options.brand.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.brand = new RegExp(escapedBrand, "i");
-  }
+  try {
+    const existingUser = await User.findOne({ email }).lean();
+    if (
+      existingUser &&
+      (existingUser.isSuspended === true || existingUser.status === "suspended")
+    ) {
+      return res.status(403).json({
+        success: false,
+        suspended: true,
+        message: "This account has been suspended due to suspicious activity.",
+      });
+    }
 
-  // Condition ফিল্টার
-  if (options.condition && options.condition !== "Any" && options.condition !== "All") {
-    const escapedCond = options.condition.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.condition = new RegExp(`^${escapedCond}$`, "i");
-  }
+    // ইমেইলের কাঁচা স্ট্রিং কি হিসেবে না রেখে হ্যাশ/টার্গেট কি ব্যবহার করা
+    const trackerKey = String(email).trim().toLowerCase();
+    const now = Date.now();
+    const record = otpRequestTracker.get(trackerKey) || { count: 0, firstTime: now };
 
-  // Location ফিল্টার
-  if (options.location && options.location.trim() !== "") {
-    const escapedLoc = options.location.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.location = new RegExp(escapedLoc, "i");
-  }
+    if (now - record.firstTime > 5 * 60 * 1000) {
+      record.count = 1;
+      record.firstTime = now;
+    } else {
+      record.count += 1;
+    }
+    otpRequestTracker.set(trackerKey, record);
 
-  // Min & Max Price ফিল্টার
-  if (options.minPrice !== "" && options.minPrice !== undefined) {
-    query.pricePerUnit = { ...query.pricePerUnit, $gte: Number(options.minPrice) };
-  }
-  if (options.maxPrice !== "" && options.maxPrice !== undefined) {
-    query.pricePerUnit = { ...query.pricePerUnit, $lte: Number(options.maxPrice) };
-  }
+    if (record.count >= 4) {
+      const actorId = existingUser?.id || (existingUser?._id ? String(existingUser._id) : null);
+      evaluateRiskWithAI({
+        type: "account",
+        title: actorId ? `OTP Burst: User #${String(actorId).slice(-6)}` : "OTP Burst: Unregistered Request",
+        sellerId: actorId,
+        sellerName: actorId ? `User #${String(actorId).slice(-6)}` : "Guest Request",
+        activityContext: {
+          event: "Excessive OTP / Verification Requests",
+          attemptsIn5Mins: record.count,
+        },
+      });
 
-  // Needed By তারিখ ফিল্টার (availableFrom <= neededBy অথবা availableFrom নেই)
-  if (options.neededBy && options.neededBy.trim() !== "") {
-    query.$and = [
-      ...(query.$and || []),
-      {
-        $or: [
-          { availableFrom: { $exists: false } },
-          { availableFrom: "" },
-          { availableFrom: null },
-          { availableFrom: { $lte: options.neededBy } },
-        ],
-      },
-    ];
+      return res.status(429).json({
+        success: false,
+        message: "Too many OTP requests. Please try again after 5 minutes.",
+      });
+    }
+
+    const mailOptions = {
+      from: `"Surplus Exchange" <${process.env.SMTP_EMAIL}>`,
+      to: email,
+      subject: "Your Surplus Exchange Verification Code",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 24px; border: 1px solid #e9d5ff; border-radius: 12px; background-color: #faf8ff;">
+          <h2 style="color: #5b21b6; margin-bottom: 8px;">Surplus Exchange</h2>
+          <p style="color: #374151; font-size: 14px;">Hello <strong>${name || "User"}</strong>,</p>
+          <p style="color: #4b5563; font-size: 14px;">Use the following 6-digit verification code to complete your account registration:</p>
+          <div style="margin: 20px 0; padding: 14px; text-align: center; background: linear-gradient(90deg, #5b21b6, #7c3aed); color: #ffffff; font-size: 26px; font-weight: bold; letter-spacing: 8px; border-radius: 8px;">
+            ${otp}
+          </div>
+          <p style="color: #6b7280; font-size: 12px;">This code will expire in <strong>5 minutes</strong>. If you did not request this, please ignore this email.</p>
+        </div>
+      `,
+    };
+
+    await transporter.sendMail(mailOptions);
+    res
+      .status(200)
+      .json({ success: true, message: "Verification email sent successfully!" });
+  } catch (error) {
+    console.error("SMTP Email Error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to send verification email via SMTP.",
+    });
   }
+});
+
 
   const [items, total] = await Promise.all([
     Model.find(query)
@@ -170,3 +209,4 @@ const deleteById = async (target, id) => {
 };
 
 module.exports = { getAll, getPaginated, create, updateById, deleteById };
+
