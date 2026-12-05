@@ -1,153 +1,102 @@
-const mongoose = require("mongoose");
+const express = require("express");
+const nodemailer = require("nodemailer");
+const router = express.Router();
 const User = require("../models/user.model");
-const Material = require("../models/material.model");
-const Project = require("../models/project.model");
+const { evaluateRiskWithAI } = require("../utils/aiRiskDetector");
 
-const indexedTargets = new Set();
+const otpRequestTracker = new Map();
 
-const getModelByTarget = (target) => {
-  if (target === "users") return User;
-  if (target === "listings" || target === "materials") return Material;
-  if (target === "orders" || target === "projects") return Project;
+const transporter = nodemailer.createTransport({
+  service: "gmail",
+  auth: {
+    user: process.env.SMTP_EMAIL,
+    pass: process.env.SMTP_APP_PASSWORD,
+  },
+});
 
-  if (mongoose.models[target]) return mongoose.models[target];
-  const dynamicSchema = new mongoose.Schema(
-    { id: { type: String, unique: true } },
-    { strict: false, collection: target },
-  );
-  return mongoose.model(target, dynamicSchema);
-};
+// POST /api/otp/send
+router.post("/send", async (req, res) => {
+  const { email, name, otp } = req.body;
 
-// সার্চ ও ফিল্টার ফাস্ট রাখার জন্য অটো ইনডেক্সিং
-const ensureIndexes = async (Model, target) => {
-  if (indexedTargets.has(target)) return;
-  indexedTargets.add(target);
+  if (!email || !otp) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Email and OTP are required." });
+  }
+
   try {
-    await Model.collection.createIndex({ status: 1, _id: -1 });
-    await Model.collection.createIndex({ category: 1, condition: 1 });
-    await Model.collection.createIndex({ pricePerUnit: 1 });
-    await Model.collection.createIndex({ location: 1 });
-  } catch (err) {
-    // ইনডেক্স আগে থেকে থাকলে ইগনোর করবে
+    const existingUser = await User.findOne({ email }).lean();
+    if (
+      existingUser &&
+      (existingUser.isSuspended === true || existingUser.status === "suspended")
+    ) {
+      return res.status(403).json({
+        success: false,
+        suspended: true,
+        message: "This account has been suspended due to suspicious activity.",
+      });
+    }
+
+    // ইমেইলের কাঁচা স্ট্রিং কি হিসেবে না রেখে হ্যাশ/টার্গেট কি ব্যবহার করা
+    const trackerKey = String(email).trim().toLowerCase();
+    const now = Date.now();
+    const record = otpRequestTracker.get(trackerKey) || { count: 0, firstTime: now };
+
+    if (now - record.firstTime > 5 * 60 * 1000) {
+      record.count = 1;
+      record.firstTime = now;
+    } else {
+      record.count += 1;
+    }
+    otpRequestTracker.set(trackerKey, record);
+
+    if (record.count >= 4) {
+      const actorId = existingUser?.id || (existingUser?._id ? String(existingUser._id) : null);
+      evaluateRiskWithAI({
+        type: "account",
+        title: actorId ? `OTP Burst: User #${String(actorId).slice(-6)}` : "OTP Burst: Unregistered Request",
+        sellerId: actorId,
+        sellerName: actorId ? `User #${String(actorId).slice(-6)}` : "Guest Request",
+        activityContext: {
+          event: "Excessive OTP / Verification Requests",
+          attemptsIn5Mins: record.count,
+        },
+      });
+
+      return res.status(429).json({
+        success: false,
+        message: "Too many OTP requests. Please try again after 5 minutes.",
+      });
+    }
+
+    const mailOptions = {
+      from: `"Surplus Exchange" <${process.env.SMTP_EMAIL}>`,
+      to: email,
+      subject: "Your Surplus Exchange Verification Code",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 24px; border: 1px solid #e9d5ff; border-radius: 12px; background-color: #faf8ff;">
+          <h2 style="color: #5b21b6; margin-bottom: 8px;">Surplus Exchange</h2>
+          <p style="color: #374151; font-size: 14px;">Hello <strong>${name || "User"}</strong>,</p>
+          <p style="color: #4b5563; font-size: 14px;">Use the following 6-digit verification code to complete your account registration:</p>
+          <div style="margin: 20px 0; padding: 14px; text-align: center; background: linear-gradient(90deg, #5b21b6, #7c3aed); color: #ffffff; font-size: 26px; font-weight: bold; letter-spacing: 8px; border-radius: 8px;">
+            ${otp}
+          </div>
+          <p style="color: #6b7280; font-size: 12px;">This code will expire in <strong>5 minutes</strong>. If you did not request this, please ignore this email.</p>
+        </div>
+      `,
+    };
+
+    await transporter.sendMail(mailOptions);
+    res
+      .status(200)
+      .json({ success: true, message: "Verification email sent successfully!" });
+  } catch (error) {
+    console.error("SMTP Email Error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to send verification email via SMTP.",
+    });
   }
-};
+});
 
-const getAll = async (target) => {
-  const Model = getModelByTarget(target);
-  return await Model.find({}).lean();
-};
-
-const getPaginated = async (target, options = {}) => {
-  const Model = getModelByTarget(target);
-  await ensureIndexes(Model, target);
-
-  const page = Math.max(1, parseInt(options.page, 10) || 1);
-  const limit = Math.max(1, parseInt(options.limit, 10) || 20);
-  const skip = (page - 1) * limit;
-
-  const query = {};
-
-  // শুধু available প্রোডাক্ট ফিল্টার (যদি status পাঠানো হয়)
-  if (options.status) {
-    query.status = new RegExp(`^${options.status.trim()}$`, "i");
-  }
-
-  // সার্চ টেক্সট (title, description, category)
-  if (options.search && options.search.trim() !== "") {
-    const escaped = options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(escaped, "i");
-    query.$or = [
-      { title: regex },
-      { description: regex },
-      { category: regex },
-    ];
-  }
-
-  // Category ফিল্টার
-  if (options.category && options.category !== "All") {
-    const escapedCat = options.category.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.category = new RegExp(`^${escapedCat}$`, "i");
-  }
-
-  // Brand ফিল্টার
-  if (options.brand && options.brand.trim() !== "") {
-    const escapedBrand = options.brand.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.brand = new RegExp(escapedBrand, "i");
-  }
-
-  // Condition ফিল্টার
-  if (options.condition && options.condition !== "Any" && options.condition !== "All") {
-    const escapedCond = options.condition.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.condition = new RegExp(`^${escapedCond}$`, "i");
-  }
-
-  // Location ফিল্টার
-  if (options.location && options.location.trim() !== "") {
-    const escapedLoc = options.location.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    query.location = new RegExp(escapedLoc, "i");
-  }
-
-  // Min & Max Price ফিল্টার
-  if (options.minPrice !== "" && options.minPrice !== undefined) {
-    query.pricePerUnit = { ...query.pricePerUnit, $gte: Number(options.minPrice) };
-  }
-  if (options.maxPrice !== "" && options.maxPrice !== undefined) {
-    query.pricePerUnit = { ...query.pricePerUnit, $lte: Number(options.maxPrice) };
-  }
-
-  // Needed By তারিখ ফিল্টার (availableFrom <= neededBy অথবা availableFrom নেই)
-  if (options.neededBy && options.neededBy.trim() !== "") {
-    query.$and = [
-      ...(query.$and || []),
-      {
-        $or: [
-          { availableFrom: { $exists: false } },
-          { availableFrom: "" },
-          { availableFrom: null },
-          { availableFrom: { $lte: options.neededBy } },
-        ],
-      },
-    ];
-  }
-
-  const [items, total] = await Promise.all([
-    Model.find(query)
-      .sort({ _id: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-    Model.countDocuments(query),
-  ]);
-
-  return {
-    items,
-    total,
-    page,
-    limit,
-    totalPages: Math.max(1, Math.ceil(total / limit)),
-  };
-};
-
-const create = async (target, data) => {
-  const Model = getModelByTarget(target);
-  const docData = { ...data, id: data.id || `${Date.now()}` };
-  const created = await Model.create(docData);
-  return created.toObject();
-};
-
-const updateById = async (target, id, data) => {
-  const Model = getModelByTarget(target);
-  const { _id, ...updateFields } = data;
-  return await Model.findOneAndUpdate(
-    { id: String(id) },
-    { $set: updateFields },
-    { new: true },
-  ).lean();
-};
-
-const deleteById = async (target, id) => {
-  const Model = getModelByTarget(target);
-  return await Model.findOneAndDelete({ id: String(id) }).lean();
-};
-
-module.exports = { getAll, getPaginated, create, updateById, deleteById };
+module.exports = router;

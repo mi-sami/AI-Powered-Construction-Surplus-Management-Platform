@@ -10,7 +10,10 @@ const userSchema = new mongoose.Schema(
     address: { type: String },
     type: { type: String, default: "Individual" },
     role: { type: String, default: "user" },
-    status: { type: String, default: "pending" },
+    status: { type: String, default: "pending" }, // "pending" | "active" | "suspended"
+    isSuspended: { type: Boolean, default: false },
+    warningCount: { type: Number, default: 0 },
+    lastWarnedAt: { type: Date, default: null },
     nidNo: { type: String },
     tradeLicenseNo: { type: String },
     avatar: { type: String },
