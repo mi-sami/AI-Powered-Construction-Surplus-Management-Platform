@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { Bell, CheckCheck, BellOff } from 'lucide-react';
 import { handleApiAction } from '../../Utils/ApiHandler';
 
 const NotificationBell = ({ userId }) => {
@@ -101,56 +102,66 @@ const NotificationBell = ({ userId }) => {
 
   return (
     <div className="relative" ref={notifRef}>
+      {/* Standard Glassy Bell Button */}
       <button
         type="button"
         onClick={() => setIsNotifOpen((prev) => !prev)}
         aria-label={t('notifications.ariaLabel')}
-        className="relative p-2 text-gray-300 hover:text-white bg-[#252b33] hover:bg-[#2f3640] rounded-full transition cursor-pointer"
+        className={`relative p-2 rounded-full backdrop-blur-md border transition-all duration-200 hover:-translate-y-0.5 cursor-pointer shadow-sm ${
+          isNotifOpen
+            ? 'bg-white/25 border-white/40 text-white'
+            : 'bg-white/15 hover:bg-white/25 border-white/20 text-white'
+        }`}
       >
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="2"
-            d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
-          />
-        </svg>
+        <Bell className="w-4 h-4 text-white" />
 
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-[#c24e00] rounded-full">
+          <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold text-white bg-gradient-to-r from-rose-500 to-amber-500 rounded-full shadow-md ring-2 ring-[#2a194d]">
             {unreadCount}
           </span>
         )}
       </button>
 
+      {/* Glassy Notification Dropdown */}
       {isNotifOpen && (
-        <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-[#252b33] border border-gray-700 rounded-lg shadow-2xl overflow-hidden z-50">
-          <div className="px-4 py-3 bg-[#1e232a] border-b border-gray-700 flex items-center justify-between">
-            <span className="text-sm font-semibold text-white">
-              {t('notifications.header', { count: unreadCount })}
-            </span>
+        <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-[#231640]/90 backdrop-blur-2xl backdrop-saturate-150 border border-white/20 rounded-2xl shadow-[0_16px_40px_rgba(12,6,28,0.5),inset_0_1px_0_rgba(255,255,255,0.18)] overflow-hidden z-50">
+          <div className="px-4 py-3 bg-white/[0.06] border-b border-white/15 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Bell className="w-4 h-4 text-amber-300" />
+              <span className="text-sm font-semibold text-white">
+                {t('notifications.header', { count: unreadCount })}
+              </span>
+            </div>
+
             {unreadCount > 0 && (
               <button
+                type="button"
                 onClick={handleMarkAllRead}
-                className="text-xs text-[#008ba9] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-sky-300 hover:text-white transition cursor-pointer"
               >
-                {t('notifications.markAllRead')}
+                <CheckCheck className="w-3.5 h-3.5" />
+                <span>{t('notifications.markAllRead')}</span>
               </button>
             )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-gray-700/70">
+          <div className="max-h-80 overflow-y-auto divide-y divide-white/10">
             {notifications.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-400">
-                {t('notifications.empty')}
+              <div className="py-8 px-6 text-center space-y-2">
+                <div className="w-9 h-9 rounded-full bg-white/10 text-white/60 flex items-center justify-center mx-auto">
+                  <BellOff className="w-4 h-4" />
+                </div>
+                <p className="text-xs text-white/70">
+                  {t('notifications.empty')}
+                </p>
               </div>
             ) : (
               notifications.map((notif) => (
                 <div
                   key={notif.id}
                   onClick={() => handleNotificationClick(notif)}
-                  className={`p-3.5 cursor-pointer transition hover:bg-[#2e353f] ${
-                    !notif.isRead ? 'bg-[#1e232a]/80' : ''
+                  className={`p-3.5 cursor-pointer transition-colors hover:bg-white/15 ${
+                    !notif.isRead ? 'bg-white/[0.08]' : ''
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -158,13 +169,13 @@ const NotificationBell = ({ userId }) => {
                       {notif.title}
                     </p>
                     {!notif.isRead && (
-                      <span className="w-2 h-2 mt-1 rounded-full bg-[#008ba9] shrink-0"></span>
+                      <span className="w-2 h-2 mt-1 rounded-full bg-amber-300 shrink-0 shadow-[0_0_8px_rgba(252,211,77,0.8)]" />
                     )}
                   </div>
-                  <p className="text-xs text-gray-300 mt-1 leading-relaxed">
+                  <p className="text-xs text-white/80 mt-1 leading-relaxed">
                     {notif.message}
                   </p>
-                  <p className="text-[10px] text-gray-500 mt-1.5">
+                  <p className="text-[10px] text-white/50 mt-1.5">
                     {new Date(notif.createdAt).toLocaleString(dateLocale)}
                   </p>
                 </div>
