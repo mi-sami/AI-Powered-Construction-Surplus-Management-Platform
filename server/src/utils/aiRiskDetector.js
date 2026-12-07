@@ -1,4 +1,5 @@
 const FlaggedItem = require("../models/FlaggedItem");
+const { generateGeminiJson } = require("./geminiClient");
 
 async function evaluateRiskWithAI({
   type,
@@ -10,12 +11,15 @@ async function evaluateRiskWithAI({
   activityContext,
 }) {
   try {
-    if (!process.env.ZHIPU_API_KEY) {
-      console.warn("ZHIPU_API_KEY is missing in .env");
+    if (!process.env.GEMINI_API_KEY) {
+      console.warn("GEMINI_API_KEY is missing in .env");
       return null;
     }
 
-    const safeActorLabel = sellerId ? `User #${String(sellerId).slice(-6)}` : "Anonymous Actor";
+    const safeActorLabel = sellerId
+      ? `User #${String(sellerId).slice(-6)}`
+      : "Anonymous Actor";
+
     const safeContext = { ...(activityContext || {}) };
     delete safeContext.email;
     delete safeContext.ipAddress;
@@ -25,7 +29,7 @@ async function evaluateRiskWithAI({
 
     const prompt = `
 You are an AI Trust & Safety engine for "SurplusX" (a construction surplus material marketplace in Bangladesh).
-Analyze this event using ONLY behavioral/marketplace signals (no PII) and return ONLY a raw JSON object (no markdown, no backticks):
+Analyze this event using ONLY behavioral/marketplace signals (no PII) and return ONLY a valid JSON object:
 
 Event Type: ${type}
 Target Title: ${title}
@@ -47,41 +51,29 @@ Rules:
 - Only set "shouldFlag": true if there is genuine fraud, price scam, spam, or account vulnerability.
 `;
 
-    const response = await fetch("https://api.z.ai/api/paas/v4/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.ZHIPU_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "glm-4.5-flash",
-        messages: [
-          { role: "system", content: "Respond strictly with raw valid JSON." },
-          { role: "user", content: prompt },
-        ],
-        temperature: 0.2,
-      }),
+    const verdict = await generateGeminiJson({
+      model: "gemini-3.5-flash-lite",
+      prompt,
+      temperature: 0.2,
     });
 
-    const data = await response.json();
-    const rawText = data?.choices?.[0]?.message?.content || "";
-    const cleaned = rawText.replace(/```json|```/gi, "").trim();
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
+    if (!verdict || typeof verdict !== "object") return null;
 
-    const verdict = JSON.parse(jsonMatch[0]);
-
-    if (verdict.shouldFlag && verdict.riskScore >= 40) {
+    if (verdict.shouldFlag && Number(verdict.riskScore) >= 40) {
       return await FlaggedItem.create({
         title,
         type,
         listingId,
         sellerId,
         sellerName: sellerName || safeActorLabel,
-        riskScore: verdict.riskScore,
-        level: verdict.level || (verdict.riskScore >= 70 ? "High" : "Medium"),
+        riskScore: Number(verdict.riskScore),
+        level:
+          verdict.level || (Number(verdict.riskScore) >= 70 ? "High" : "Medium"),
         reviewStatus: "Open",
-        reasons: verdict.reasons || ["Suspicious activity detected by AI"],
+        reasons:
+          Array.isArray(verdict.reasons) && verdict.reasons.length > 0
+            ? verdict.reasons
+            : ["Suspicious activity detected by AI"],
         images,
         occurDetails: JSON.stringify(safeContext),
       });

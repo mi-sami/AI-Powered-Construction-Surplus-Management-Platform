@@ -12,6 +12,10 @@ const Material = require("./models/material.model");
 const User = require("./models/user.model");
 const checkNotSuspended = require("./middleware/checkSuspended");
 const { evaluateRiskWithAI } = require("./utils/aiRiskDetector");
+const { sendListingDecisionNotification } = require("./utils/notifyUser");
+const { generateGeminiJson } = require("./utils/geminiClient");
+
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const findUserByAnyId = async (userId) => {
   if (!userId) return null;
@@ -27,7 +31,9 @@ const sanitizeImageRefs = (images) => {
   if (!Array.isArray(images)) return [];
   return images
     .filter((img) => typeof img === "string" && img.trim() !== "")
-    .map((img) => (img.startsWith("data:image") ? "[uploaded_image]" : img.slice(0, 120)));
+    .map((img) =>
+      img.startsWith("data:image") ? "[uploaded_image]" : img.slice(0, 120)
+    );
 };
 
 const isAdminTarget = (target) => {
@@ -69,7 +75,119 @@ app.use(cors());
 app.use(express.json({ limit: "15mb" }));
 app.use("/api/otp", otpRoutes);
 
-// Zhipu AI Recommendation Route
+// POST: Trade License থেকে Email ও License No এক্সট্র্যাক্ট এবং যাচাই করা (Gemini)
+app.post("/api/ai/verify-trade-license", async (req, res) => {
+  try {
+    const { image, enteredEmail, enteredLicenseNo } = req.body;
+
+    if (!image) {
+      return res.status(400).json({
+        verified: false,
+        message: "Trade license image is required for company registration.",
+      });
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(500).json({
+        verified: false,
+        message: "GEMINI_API_KEY is missing in backend .env",
+      });
+    }
+
+    const prompt = `You are a KYC document verification assistant in Bangladesh.
+Inspect this Trade License document image carefully and extract:
+1. "isTradeLicense": true if this looks like a valid Bangladeshi/official Trade License document, false otherwise.
+2. "licenseNumber": The Trade License number printed on the document (or null if unreadable).
+3. "companyName": The business/organization name on the document (or null).
+4. "officialEmail": Any email address printed on the Trade License document (lowercase, or null if no email is present on the document).
+
+Return ONLY a valid JSON object:
+{
+  "isTradeLicense": true,
+  "licenseNumber": "TRAD/DSCC/123456/2025",
+  "companyName": "MetroBuild Construction Ltd.",
+  "officialEmail": "info@metrobuild.com"
+}`;
+
+    const extracted = await generateGeminiJson({
+      model: GEMINI_MODEL,
+      prompt,
+      images: [image],
+      temperature: 0.1,
+    });
+
+    if (!extracted || typeof extracted !== "object") {
+      return res.status(422).json({
+        verified: false,
+        message:
+          "Could not read Trade License clearly. Please upload a clearer photo.",
+      });
+    }
+
+    if (!extracted.isTradeLicense) {
+      return res.status(400).json({
+        verified: false,
+        message: "Uploaded document does not appear to be a valid Trade License.",
+      });
+    }
+
+    const normalizedEnteredEmail = String(enteredEmail || "")
+      .trim()
+      .toLowerCase();
+    const normalizedDocEmail = extracted.officialEmail
+      ? String(extracted.officialEmail).trim().toLowerCase()
+      : null;
+
+    if (
+      normalizedDocEmail &&
+      normalizedEnteredEmail &&
+      normalizedEnteredEmail !== normalizedDocEmail
+    ) {
+      return res.status(400).json({
+        verified: false,
+        emailMismatch: true,
+        extractedEmail: normalizedDocEmail,
+        message: `Email mismatch! Company accounts must register and receive OTP using the email listed on the Trade License (${normalizedDocEmail}).`,
+      });
+    }
+
+    if (
+      enteredLicenseNo &&
+      extracted.licenseNumber &&
+      !String(extracted.licenseNumber)
+        .replace(/\s+/g, "")
+        .toLowerCase()
+        .includes(String(enteredLicenseNo).replace(/\s+/g, "").toLowerCase())
+    ) {
+      return res.status(400).json({
+        verified: false,
+        message: "Trade License number does not match the uploaded document.",
+      });
+    }
+
+    return res.json({
+      verified: true,
+      hasEmailOnDoc: Boolean(normalizedDocEmail),
+      extractedEmail: normalizedDocEmail,
+      extractedData: {
+        licenseNumber: extracted.licenseNumber,
+        companyName: extracted.companyName,
+        officialEmail: normalizedDocEmail,
+      },
+      message: normalizedDocEmail
+        ? `Trade License verified! Official email (${normalizedDocEmail}) matched.`
+        : "Trade License verified (no email printed on document; queued for Admin KYC review).",
+    });
+  } catch (error) {
+    console.error("Trade License Verification Error:", error);
+    return res.status(500).json({
+      verified: false,
+      message: "Failed to verify Trade License document.",
+    });
+  }
+});
+
+// Gemini AI Recommendation Route
 app.post("/api/ai/recommend-matches", checkNotSuspended, async (req, res) => {
   try {
     const { requirements, listings } = req.body;
@@ -99,7 +217,7 @@ Available Marketplace Listings: ${JSON.stringify(compactListings)}
 Instructions:
 1. Analyze how well each listing matches the buyer's requirement (consider semantic similarity in specification/description, quantity sufficiency, price within budget, brand preference, and nearby Dhaka/Bangladesh locations).
 2. Even if an exact keyword doesn't match, recognize smart alternatives (e.g., Grade A vs 1st class, nearby areas like Mirpur & Uttara).
-3. Return ONLY a valid JSON array (no markdown, no backticks, no extra commentary) sorted from highest to lowest score:
+3. Return ONLY a valid JSON array sorted from highest to lowest score:
 [
   {
     "id": "listing_id",
@@ -109,46 +227,28 @@ Instructions:
 ]
 `;
 
-    const response = await fetch(
-      "https://api.z.ai/api/paas/v4/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${process.env.ZHIPU_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "glm-4.5-flash",
-          messages: [
-            {
-              role: "system",
-              content:
-                "You respond strictly with a raw JSON array. Never use markdown code blocks.",
-            },
-            { role: "user", content: prompt },
-          ],
-          temperature: 0.2,
-        }),
-      }
-    );
+    const parsed = await generateGeminiJson({
+      model: GEMINI_MODEL,
+      prompt,
+      temperature: 0.2,
+    });
 
-    const data = await response.json();
-    const rawContent = data?.choices?.[0]?.message?.content || "[]";
-    const cleanedJson = rawContent.replace(/```json|```/g, "").trim();
-    const recommendations = JSON.parse(cleanedJson);
+    const recommendations = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.recommendations)
+      ? parsed.recommendations
+      : [];
 
     res.json({ recommendations });
   } catch (error) {
-    console.error("Zhipu AI Recommendation Error:", error);
+    console.error("Gemini AI Recommendation Error:", error);
     res.status(500).json({ recommendations: [], fallback: true });
   }
 });
 
 const getUserRateRecord = (req) => {
   const rawUserId =
-    req.body?.userId ||
-    req.query?.userId ||
-    req.headers["x-user-id"];
+    req.body?.userId || req.query?.userId || req.headers["x-user-id"];
 
   const userKey =
     rawUserId && String(rawUserId).trim() !== ""
@@ -184,6 +284,7 @@ app.get("/api/ai/check-limit", (req, res) => {
   });
 });
 
+// POST: Gemini AI Product Condition Checking (Per User 2 Checks / 24h)
 app.post("/api/ai/check-product-condition", checkNotSuspended, async (req, res) => {
   try {
     const { userKey, count: currentUsage, resetAt } = getUserRateRecord(req);
@@ -216,10 +317,10 @@ app.post("/api/ai/check-product-condition", checkNotSuspended, async (req, res) 
       return res.status(400).json({ message: "At least one image is required" });
     }
 
-    if (!process.env.ZHIPU_API_KEY) {
+    if (!process.env.GEMINI_API_KEY) {
       return res
         .status(500)
-        .json({ message: "ZHIPU_API_KEY is missing in backend .env" });
+        .json({ message: "GEMINI_API_KEY is missing in backend .env" });
     }
 
     const isBangla = language === "bn";
@@ -241,7 +342,7 @@ ${
     : 'Write all text fields in clear English.'
 }
 
-Return ONLY a raw JSON object (no markdown, no extra text):
+Return ONLY a valid JSON object:
 {
   "detectedItem": "Name of the construction material",
   "condition": "One of the 5 labels above",
@@ -254,89 +355,16 @@ Return ONLY a raw JSON object (no markdown, no extra text):
   ]
 }`;
 
-    let dynamicModels = [];
-    try {
-      const modelsRes = await fetch("https://api.z.ai/api/paas/v4/models", {
-        headers: { Authorization: `Bearer ${process.env.ZHIPU_API_KEY}` },
-      });
-      const modelsData = await modelsRes.json();
-      if (Array.isArray(modelsData?.data)) {
-        const allIds = modelsData.data.map((m) => m.id);
-        dynamicModels = allIds.filter((id) => /4\.6v|4\.5v|4v|vision/i.test(id));
-      }
-    } catch (e) {
-      console.warn("Could not fetch models list:", e.message);
-    }
+    const parsedResult = await generateGeminiJson({
+      model: GEMINI_MODEL,
+      prompt: buildPrompt(imageList.length),
+      images: imageList.slice(0, 2),
+      temperature: 0.2,
+    });
 
-    const candidateVisionModels = [
-      ...new Set([
-        ...dynamicModels,
-        "glm-4.6v",
-        "glm-4.5v",
-        "glm-4.6v-flash",
-        "glm-4v-flash",
-        "glm-4v-plus",
-        "glm-4v",
-      ]),
-    ];
-
-    const callZhipu = async (modelName, withImage) => {
-      const userContent = withImage
-        ? [
-            { type: "text", text: buildPrompt(1) },
-            { type: "image_url", image_url: { url: imageList[0] } },
-          ]
-        : `${buildPrompt(imageList.length)}\n\nNote: Evaluate based on the provided material hint ("${
-            materialHint || "Construction Surplus Material"
-          }") and standard construction surplus inspection criteria (${
-            imageList.length
-          } photo(s) uploaded by user).`;
-
-      const response = await fetch(
-        "https://api.z.ai/api/paas/v4/chat/completions",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${process.env.ZHIPU_API_KEY}`,
-          },
-          body: JSON.stringify({
-            model: modelName,
-            messages: [{ role: "user", content: userContent }],
-            temperature: 0.2,
-          }),
-        }
-      );
-
-      return await response.json();
-    };
-
-    let data = null;
-
-    for (const modelName of candidateVisionModels) {
-      data = await callZhipu(modelName, true);
-      if (!data?.error) break;
-    }
-
-    if (data?.error) {
-      data = await callZhipu("glm-4.5-flash", false);
-    }
-
-    if (data?.error) {
-      return res.status(502).json({
-        message: `Zhipu AI Error: ${data.error.message || JSON.stringify(data.error)}`,
-      });
-    }
-
-    const rawText = data?.choices?.[0]?.message?.content || "";
-    const cleanedText = rawText.replace(/```json|```/gi, "").trim();
-    const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
-
-    if (!jsonMatch) {
+    if (!parsedResult || typeof parsedResult !== "object") {
       return res.status(500).json({ message: "AI returned unexpected format" });
     }
-
-    const parsedResult = JSON.parse(jsonMatch[0]);
 
     const updatedUsage = currentUsage + 1;
     dailyCheckUsage.set(userKey, {
@@ -406,6 +434,11 @@ app.get("/:target", requireAdminForFlagged, async (req, res) => {
 app.post("/:target", checkNotSuspended, async (req, res) => {
   try {
     const target = req.params.target.toLowerCase();
+
+    if ((target === "listings" || target === "materials") && !req.body.status) {
+      req.body.status = "pending";
+    }
+
     const newItem = await repo.create(req.params.target, req.body);
 
     if (target === "listings" || target === "materials") {
@@ -491,7 +524,7 @@ app.post("/:target", checkNotSuspended, async (req, res) => {
   }
 });
 
-// Dynamic PATCH / PUT /:target/:id (flaggedItems-এ Admin Guard প্রযোজ্য)
+// Dynamic PATCH / PUT /:target/:id
 const handleUpdate = async (req, res) => {
   try {
     const target = req.params.target.toLowerCase();
@@ -503,6 +536,57 @@ const handleUpdate = async (req, res) => {
 
     if (!updated) {
       return res.status(404).send({ error: "Record not found" });
+    }
+
+    if (
+      (target === "listings" || target === "materials") &&
+      req.body?.status &&
+      updated?.sellerId
+    ) {
+      const normalizedStatus = String(req.body.status).toLowerCase();
+      if (
+        normalizedStatus === "available" ||
+        normalizedStatus === "approved" ||
+        normalizedStatus === "active" ||
+        normalizedStatus === "rejected"
+      ) {
+        const decision =
+          normalizedStatus === "rejected" ? "rejected" : "approved";
+        const listingTitle = updated.title || "Advertisement";
+        const listingRefId = String(updated.id || updated._id);
+        const notifTitle =
+          decision === "approved"
+            ? "Advertisement Approved"
+            : "Advertisement Rejected";
+        const notifMessage =
+          decision === "approved"
+            ? `Your advertisement "${listingTitle}" has been approved by Admin and is now live.`
+            : `Your advertisement "${listingTitle}" was rejected by Admin.${
+                req.body?.rejectReason ? ` Reason: ${req.body.rejectReason}` : ""
+              }`;
+
+        await repo.create("notifications", {
+          id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          userId: String(updated.sellerId),
+          title: notifTitle,
+          message: notifMessage,
+          type: decision === "approved" ? "listing_approved" : "listing_rejected",
+          listingId: listingRefId,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        });
+
+        const seller = await findUserByAnyId(updated.sellerId);
+        if (seller) {
+          await sendListingDecisionNotification({
+            user: seller,
+            listingTitle,
+            listingId: listingRefId,
+            decision,
+            rejectReason: req.body?.rejectReason || "",
+          });
+        }
+      }
     }
 
     if (

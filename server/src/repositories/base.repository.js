@@ -6,6 +6,7 @@ const User = require("../models/user.model");
 const Material = require("../models/material.model");
 const Project = require("../models/project.model");
 const FlaggedItem = require("../models/FlaggedItem");
+const Notification = require("../models/Notification");
 
 const indexedTargets = new Set();
 
@@ -16,6 +17,7 @@ const getModelByTarget = (target) => {
   if (normalized === "orders" || normalized === "projects") return Project;
   if (normalized === "flaggeditems" || normalized === "flagged_items")
     return FlaggedItem;
+  if (normalized === "notifications") return Notification;
 
   if (mongoose.models[target]) return mongoose.models[target];
   const dynamicSchema = new mongoose.Schema(
@@ -192,11 +194,14 @@ const updateById = async (target, id, data) => {
     ? { $or: [{ id: String(id) }, { _id: id }] }
     : { id: String(id) };
 
-  return await Model.findOneAndUpdate(
+  const updated = await Model.findOneAndUpdate(
     filter,
     { $set: updateFields },
     { new: true },
   ).lean();
+
+  if (!updated) return null;
+  return { ...updated, id: updated.id || String(updated._id) };
 };
 
 const deleteById = async (target, id) => {
