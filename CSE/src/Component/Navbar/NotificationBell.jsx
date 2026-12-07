@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, CheckCheck, BellOff } from 'lucide-react';
+import { Bell, CheckCheck, BellOff, CheckCircle2, XCircle } from 'lucide-react';
 import { handleApiAction } from '../../Utils/ApiHandler';
 
 const NotificationBell = ({ userId }) => {
@@ -11,7 +11,6 @@ const NotificationBell = ({ userId }) => {
   const notifRef = useRef(null);
   const navigate = useNavigate();
 
-  // handleApiAction দিয়ে লগইন করা ইউজারের নোটিফিকেশন লোড করা
   useEffect(() => {
     if (!userId) return;
 
@@ -42,7 +41,6 @@ const NotificationBell = ({ userId }) => {
     return () => clearInterval(interval);
   }, [userId]);
 
-  // ড্রপডাউনের বাইরে ক্লিক করলে বন্ধ হয়ে যাবে
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (notifRef.current && !notifRef.current.contains(e.target)) {
@@ -55,17 +53,19 @@ const NotificationBell = ({ userId }) => {
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
-  // একটি নোটিফিকেশনে ক্লিক করলে Read মার্ক হবে এবং পেজে নেভিগেট করবে
   const handleNotificationClick = async (notif) => {
-    if (!notif.isRead) {
+    const notifId = notif.id || notif._id;
+    if (!notif.isRead && notifId) {
       try {
         await handleApiAction({
           action: 'EDIT',
           target: 'notifications',
-          payload: { id: notif.id, isRead: true },
+          payload: { id: notifId, isRead: true },
         });
         setNotifications((prev) =>
-          prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
+          prev.map((n) =>
+            (n.id || n._id) === notifId ? { ...n, isRead: true } : n
+          )
         );
       } catch (err) {
         console.error(err);
@@ -79,7 +79,6 @@ const NotificationBell = ({ userId }) => {
     }
   };
 
-  // সবগুলো একসাথে Read মার্ক করা
   const handleMarkAllRead = async () => {
     const unreadList = notifications.filter((n) => !n.isRead);
     try {
@@ -88,7 +87,7 @@ const NotificationBell = ({ userId }) => {
           handleApiAction({
             action: 'EDIT',
             target: 'notifications',
-            payload: { id: n.id, isRead: true },
+            payload: { id: n.id || n._id, isRead: true },
           })
         )
       );
@@ -102,7 +101,6 @@ const NotificationBell = ({ userId }) => {
 
   return (
     <div className="relative" ref={notifRef}>
-      {/* Standard Glassy Bell Button */}
       <button
         type="button"
         onClick={() => setIsNotifOpen((prev) => !prev)}
@@ -122,7 +120,6 @@ const NotificationBell = ({ userId }) => {
         )}
       </button>
 
-      {/* Glassy Notification Dropdown */}
       {isNotifOpen && (
         <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-[#231640]/90 backdrop-blur-2xl backdrop-saturate-150 border border-white/20 rounded-2xl shadow-[0_16px_40px_rgba(12,6,28,0.5),inset_0_1px_0_rgba(255,255,255,0.18)] overflow-hidden z-50">
           <div className="px-4 py-3 bg-white/[0.06] border-b border-white/15 flex items-center justify-between">
@@ -156,30 +153,43 @@ const NotificationBell = ({ userId }) => {
                 </p>
               </div>
             ) : (
-              notifications.map((notif) => (
-                <div
-                  key={notif.id}
-                  onClick={() => handleNotificationClick(notif)}
-                  className={`p-3.5 cursor-pointer transition-colors hover:bg-white/15 ${
-                    !notif.isRead ? 'bg-white/[0.08]' : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-semibold text-white">
-                      {notif.title}
+              notifications.map((notif) => {
+                const notifKey = notif.id || notif._id;
+                return (
+                  <div
+                    key={notifKey}
+                    onClick={() => handleNotificationClick(notif)}
+                    className={`p-3.5 cursor-pointer transition-colors hover:bg-white/15 ${
+                      !notif.isRead ? 'bg-white/[0.08]' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        {notif.type === 'listing_approved' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        )}
+                        {notif.type === 'listing_rejected' && (
+                          <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        )}
+                        <p className="text-xs font-semibold text-white">
+                          {notif.title}
+                        </p>
+                      </div>
+                      {!notif.isRead && (
+                        <span className="w-2 h-2 mt-1 rounded-full bg-amber-300 shrink-0 shadow-[0_0_8px_rgba(252,211,77,0.8)]" />
+                      )}
+                    </div>
+                    <p className="text-xs text-white/80 mt-1 leading-relaxed">
+                      {notif.message}
                     </p>
-                    {!notif.isRead && (
-                      <span className="w-2 h-2 mt-1 rounded-full bg-amber-300 shrink-0 shadow-[0_0_8px_rgba(252,211,77,0.8)]" />
-                    )}
+                    <p className="text-[10px] text-white/50 mt-1.5">
+                      {notif.createdAt
+                        ? new Date(notif.createdAt).toLocaleString(dateLocale)
+                        : ''}
+                    </p>
                   </div>
-                  <p className="text-xs text-white/80 mt-1 leading-relaxed">
-                    {notif.message}
-                  </p>
-                  <p className="text-[10px] text-white/50 mt-1.5">
-                    {new Date(notif.createdAt).toLocaleString(dateLocale)}
-                  </p>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

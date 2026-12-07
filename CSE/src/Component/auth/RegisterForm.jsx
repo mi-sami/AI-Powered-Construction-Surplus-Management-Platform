@@ -1,7 +1,10 @@
 import React, { useState } from "react";
 import { useForm } from "react-hook-form";
+import axios from "axios";
 import { Loader2, CheckCircle2, ShieldAlert } from "lucide-react";
 import { verifyDocumentContent, fileToBase64 } from "../../Utils/docVerifier";
+
+const API_BASE_URL = "http://localhost:5000";
 
 const RegisterForm = ({
   onStartRegistration,
@@ -15,6 +18,7 @@ const RegisterForm = ({
   const [localError, setLocalError] = useState("");
   const [isVerifyingDoc, setIsVerifyingDoc] = useState(false);
   const [isDocVerified, setIsDocVerified] = useState(false);
+  const [licenseOfficialEmail, setLicenseOfficialEmail] = useState(null);
   const [agreedTerms, setAgreedTerms] = useState(true);
 
   const {
@@ -22,6 +26,7 @@ const RegisterForm = ({
     handleSubmit,
     watch,
     reset,
+    setValue,
     clearErrors,
     formState: { errors },
   } = useForm({ mode: "onChange" });
@@ -36,6 +41,15 @@ const RegisterForm = ({
     regEmailValue &&
     /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i.test(regEmailValue);
 
+  const normalizedEnteredEmail = String(regEmailValue || "")
+    .trim()
+    .toLowerCase();
+
+  const hasCompanyEmailMismatch =
+    accountType === "Company" &&
+    Boolean(licenseOfficialEmail) &&
+    normalizedEnteredEmail !== licenseOfficialEmail;
+
   const nameFieldKey = accountType === "Company" ? "companyName" : "fullName";
   const docNoFieldKey =
     accountType === "Company" ? "tradeLicenseNo" : "nidNo";
@@ -49,14 +63,17 @@ const RegisterForm = ({
     setLocalError("");
     setIsDocVerified(false);
     setIsVerifyingDoc(false);
+    setLicenseOfficialEmail(null);
     clearErrors();
     reset();
   };
 
   const handleImageUpload = async (e) => {
     setDocError("");
+    setLocalError("");
     setIsDocVerified(false);
     setDocImage("");
+    setLicenseOfficialEmail(null);
 
     const file = e.target.files?.[0];
     if (!file) return;
@@ -65,25 +82,57 @@ const RegisterForm = ({
       const base64Img = await fileToBase64(file);
       setIsVerifyingDoc(true);
 
+      // ১. লোকাল OCR / ডকুমেন্ট স্ট্রাকচার ভেরিফিকেশন
       const result = await verifyDocumentContent(
         base64Img,
         accountType,
         enteredDocNo
       );
 
-      if (result.valid) {
-        setDocImage(base64Img);
-        setIsDocVerified(true);
-      } else {
+      if (!result.valid) {
         setDocError(result.message);
         e.target.value = "";
+        return;
       }
+
+      // ২. Company হলে ব্যাকএন্ড AI দিয়ে Trade License-এর ইমেইল ও লাইসেন্স নম্বর চেক
+      if (accountType === "Company") {
+        const aiRes = await axios.post(
+          `${API_BASE_URL}/api/ai/verify-trade-license`,
+          {
+            image: base64Img,
+            enteredEmail: normalizedEnteredEmail,
+            enteredLicenseNo: enteredDocNo,
+          }
+        );
+
+        const extractedEmail = aiRes.data?.extractedEmail || null;
+        if (extractedEmail) {
+          setLicenseOfficialEmail(extractedEmail);
+          // ইউজার আগে ইমেইল না লিখে থাকলে অটো-ফিল করে দেওয়া
+          if (!normalizedEnteredEmail) {
+            setValue("email", extractedEmail, { shouldValidate: true });
+          }
+        }
+      }
+
+      setDocImage(base64Img);
+      setIsDocVerified(true);
     } catch (err) {
-      setDocError(
-        err.message ||
-          "Could not verify document. Please upload a clearer photo."
-      );
-      e.target.value = "";
+      const apiErrData = err?.response?.data;
+      if (apiErrData?.emailMismatch && apiErrData?.extractedEmail) {
+        setLicenseOfficialEmail(apiErrData.extractedEmail);
+        setDocImage(await fileToBase64(file).catch(() => ""));
+        setIsDocVerified(true);
+        setDocError(apiErrData.message);
+      } else {
+        setDocError(
+          apiErrData?.message ||
+            err.message ||
+            "Could not verify document. Please upload a clearer photo."
+        );
+        e.target.value = "";
+      }
     } finally {
       setIsVerifyingDoc(false);
     }
@@ -103,6 +152,16 @@ const RegisterForm = ({
       );
       return;
     }
+    if (
+      accountType === "Company" &&
+      licenseOfficialEmail &&
+      data.email.trim().toLowerCase() !== licenseOfficialEmail
+    ) {
+      setLocalError(
+        `Company registration requires the email printed on your Trade License (${licenseOfficialEmail}). OTP will only be sent to that email.`
+      );
+      return;
+    }
     if (!agreedTerms) {
       setLocalError("Please accept the terms & conditions to continue.");
       return;
@@ -114,11 +173,13 @@ const RegisterForm = ({
       role: "user",
       type: accountType,
       accountType,
-      email: data.email.trim(),
+      email: data.email.trim().toLowerCase(),
       phone: data.phone,
       address: accountType === "Company" ? data.companyAddress : data.address,
       tradeLicenseNo: accountType === "Company" ? data.tradeLicenseNo : null,
       tradeLicenseImage: accountType === "Company" ? docImage : null,
+      tradeLicenseVerifiedEmail:
+        accountType === "Company" ? licenseOfficialEmail : null,
       nidNo: accountType === "Individual" ? data.nidNo : null,
       nidImage: accountType === "Individual" ? docImage : null,
       password: data.password,
@@ -197,12 +258,19 @@ const RegisterForm = ({
 
         <div>
           <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-            Email address <span className="text-purple-600">*</span>
+            {accountType === "Company"
+              ? "Official company email (as on Trade License)"
+              : "Email address"}{" "}
+            <span className="text-purple-600">*</span>
           </label>
           <div className="relative flex items-center">
             <input
               type="email"
-              placeholder="you@example.com"
+              placeholder={
+                accountType === "Company"
+                  ? "official@company.com"
+                  : "you@example.com"
+              }
               {...register("email", {
                 required: "Email is required",
                 pattern: {
@@ -210,9 +278,13 @@ const RegisterForm = ({
                   message: "Invalid email address",
                 },
               })}
-              className="w-full px-3 py-2 rounded-lg bg-white border border-gray-200 text-xs sm:text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-500/20 pr-7"
+              className={`w-full px-3 py-2 rounded-lg bg-white border text-xs sm:text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 pr-7 ${
+                hasCompanyEmailMismatch
+                  ? "border-red-400 focus:border-red-500 focus:ring-red-500/20"
+                  : "border-gray-200 focus:border-purple-600 focus:ring-purple-500/20"
+              }`}
             />
-            {isEmailValid && (
+            {isEmailValid && !hasCompanyEmailMismatch && (
               <span className="absolute right-2.5 text-emerald-500 text-xs font-bold">
                 ✓
               </span>
@@ -222,6 +294,27 @@ const RegisterForm = ({
             <span className="text-red-500 text-[10px] mt-0.5 block">
               {errors.email.message}
             </span>
+          )}
+          {hasCompanyEmailMismatch && (
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-red-600 bg-red-50 px-2.5 py-1.5 rounded border border-red-200">
+              <span>
+                Must match Trade License email:{" "}
+                <strong>{licenseOfficialEmail}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setValue("email", licenseOfficialEmail, {
+                    shouldValidate: true,
+                  });
+                  setDocError("");
+                  setLocalError("");
+                }}
+                className="font-bold text-purple-700 underline cursor-pointer"
+              >
+                Use this email
+              </button>
+            </div>
           )}
         </div>
 
@@ -351,6 +444,8 @@ const RegisterForm = ({
                 onClick={() => {
                   setDocImage("");
                   setIsDocVerified(false);
+                  setLicenseOfficialEmail(null);
+                  setDocError("");
                 }}
                 className="text-[10px] font-semibold text-red-500 hover:underline cursor-pointer"
               >
@@ -381,17 +476,23 @@ const RegisterForm = ({
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>
                 Scanning & verifying{" "}
-                {accountType === "Company" ? "Trade License" : "NID Card"}...
+                {accountType === "Company"
+                  ? "Trade License & official email"
+                  : "NID Card"}
+                ...
               </span>
             </div>
           )}
 
-          {isDocVerified && !isVerifyingDoc && (
+          {isDocVerified && !isVerifyingDoc && !hasCompanyEmailMismatch && (
             <div className="flex items-center gap-1.5 text-emerald-600 text-[11px] font-semibold mt-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>
-                Valid {accountType === "Company" ? "Trade License" : "NID Card"}{" "}
-                verified!
+                {accountType === "Company"
+                  ? licenseOfficialEmail
+                    ? `Trade License verified! OTP will be sent to ${licenseOfficialEmail}.`
+                    : "Valid Trade License verified!"
+                  : "Valid NID Card verified!"}
               </span>
             </div>
           )}
@@ -431,7 +532,12 @@ const RegisterForm = ({
         <div className="pt-2 flex justify-center">
           <button
             type="submit"
-            disabled={loading || isVerifyingDoc || !isDocVerified}
+            disabled={
+              loading ||
+              isVerifyingDoc ||
+              !isDocVerified ||
+              hasCompanyEmailMismatch
+            }
             className="px-9 py-2.5 rounded-full bg-gradient-to-r from-[#5b21b6] via-[#7c3aed] to-[#9333ea] hover:from-[#4c1d95] hover:to-[#7e22ce] text-white text-xs font-bold uppercase tracking-wider shadow-md shadow-purple-600/30 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading
