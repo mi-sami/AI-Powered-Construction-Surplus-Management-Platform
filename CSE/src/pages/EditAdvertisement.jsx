@@ -22,6 +22,8 @@ const EditAdvertisement = () => {
     register,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm();
 
@@ -37,6 +39,9 @@ const EditAdvertisement = () => {
         pricePerUnit: currentAd.pricePerUnit || "",
         brand: currentAd.brand || "",
         location: currentAd.location || "",
+        shortLocation: currentAd.shortLocation || "",
+        locationLat: currentAd.locationLat ?? null,
+        locationLng: currentAd.locationLng ?? null,
         availableFrom: currentAd.availableFrom || "",
         description: currentAd.description || "",
       });
@@ -49,7 +54,16 @@ const EditAdvertisement = () => {
     const updatedData = {
       ...currentAd,
       ...formData,
-      id: currentAd.id, // নিশ্চিত করা হচ্ছে id যেন মিস না হয়
+      shortLocation: formData.shortLocation || formData.location || "",
+      locationLat:
+        formData.locationLat !== null && formData.locationLat !== ""
+          ? Number(formData.locationLat)
+          : null,
+      locationLng:
+        formData.locationLng !== null && formData.locationLng !== ""
+          ? Number(formData.locationLng)
+          : null,
+      id: currentAd.id,
       image: imageUrl,
     };
 
@@ -58,7 +72,7 @@ const EditAdvertisement = () => {
       alert("Advertisement updated successfully!");
       navigate("/profile");
     } catch (err) {
-      console.error("Update Error Details:", err); // Console-এ আসল কারণ দেখাবে
+      console.error("Update Error Details:", err);
       alert(`Failed to update: ${err?.message || "Check console for details"}`);
     } finally {
       setLoading(false);
@@ -88,7 +102,6 @@ const EditAdvertisement = () => {
   return (
     <div className="min-h-screen bg-[#f7f6f2] font-sans text-gray-900 p-6 md:p-12">
       <div className="max-w-6xl mx-auto">
-        {/* Back Link & Header */}
         <button
           type="button"
           onClick={() => navigate("/profile")}
@@ -101,11 +114,8 @@ const EditAdvertisement = () => {
           Change the details of this product. Buyers see the updated advertisement after you save.
         </p>
 
-        {/* Main Form Assembly */}
         <form onSubmit={handleSubmit(onSubmit)}>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
-            {/* Left Column: Photo Upload + Danger Delete Box (Wrapped with small gap) */}
             <div className="lg:col-span-5 space-y-4">
               <MaterialPhotoUpload
                 onImageSelect={(url) => setImageUrl(url)}
@@ -115,7 +125,6 @@ const EditAdvertisement = () => {
               <DangerZoneDelete onDelete={handleDelete} />
             </div>
 
-            {/* Right Column: Product Details Form */}
             <div className="lg:col-span-7">
               <ProductDetailsForm
                 register={register}
@@ -123,9 +132,10 @@ const EditAdvertisement = () => {
                 loading={loading}
                 isEditMode={true}
                 onSaveDraft={() => navigate("/profile")}
+                setValue={setValue}
+                watch={watch}
               />
             </div>
-
           </div>
         </form>
       </div>

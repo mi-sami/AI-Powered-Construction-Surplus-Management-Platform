@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 const MaterialPhotoUpload = ({
   onImageSelect,
   previewUrl, // আগের সিঙ্গেল স্ট্রিং বা নতুন অ্যারে—দুটোই সাপোর্ট করবে
-  maxImages = 5, // সর্বোচ্চ কয়টি ছবি নেওয়া যাবে
+  maxImages = 5, // সর্বোচ্চ কয়টি ছবি নেওয়া যাবে
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isBangla = i18n.language?.startsWith("bn");
 
   // previewUrl স্ট্রিং হোক বা অ্যারে, সেটিকে অ্যারে হিসেবে নরমালাইজ করা
   const images = Array.isArray(previewUrl)
@@ -52,7 +53,11 @@ const MaterialPhotoUpload = ({
 
     const remainingSlots = maxImages - images.length;
     if (remainingSlots <= 0) {
-      alert(`সর্বোচ্চ ${maxImages}টি ছবি আপলোড করা যাবে।`);
+      alert(
+        isBangla
+          ? `সর্বোচ্চ ${maxImages}টি ছবি আপলোড করা যাবে।`
+          : `You can upload a maximum of ${maxImages} images.`
+      );
       return;
     }
 
@@ -70,7 +75,7 @@ const MaterialPhotoUpload = ({
   const handleFileChange = (e) => {
     if (e.target.files?.length) {
       processFiles(e.target.files);
-      e.target.value = ""; // একই ফাইল পুনরায় সিলেক্ট করার সুযোগ রাখার জন্য
+      e.target.value = ""; // একই ফাইল পুনরায় সিলেক্ট করার সুযোগ রাখার জন্য
     }
   };
 
@@ -119,13 +124,13 @@ const MaterialPhotoUpload = ({
                 />
                 {index === 0 && (
                   <span className="absolute bottom-1.5 left-1.5 bg-black/70 text-white text-[10px] px-2 py-0.5 rounded">
-                    Cover
+                    {isBangla ? "কভার" : "Cover"}
                   </span>
                 )}
                 <button
                   type="button"
                   onClick={() => handleRemoveImage(index)}
-                  title="Remove image"
+                  title={isBangla ? "ছবি মুছুন" : "Remove image"}
                   className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 text-white text-xs font-bold flex items-center justify-center opacity-90 hover:opacity-100 shadow cursor-pointer"
                 >
                   ×
@@ -166,7 +171,9 @@ const MaterialPhotoUpload = ({
         </label>
         {images.length > 0 && (
           <span className="text-[11px] text-gray-500">
-            আরও ছবি ড্র্যাগ করে বা বাটনে ক্লিক করে যোগ করতে পারবেন
+            {isBangla
+              ? "আরও ছবি ড্র্যাগ করে বা বাটনে ক্লিক করে যোগ করতে পারবেন"
+              : "You can add more photos by dragging or clicking the button"}
           </span>
         )}
       </div>

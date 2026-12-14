@@ -29,7 +29,7 @@ const RequirementForm = ({
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200/80 p-6 shadow-sm">
+    <div className="bg-white rounded-lg border border-purple-300/80 p-6 shadow-sm">
       <div className="flex items-center justify-between mb-5">
         <h2 className="text-base font-bold text-gray-900">
           {t("requirementsPage.form.heading")}

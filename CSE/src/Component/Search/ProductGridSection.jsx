@@ -56,7 +56,7 @@ const ProductGridSection = ({ products = [], loading = false }) => {
         className="max-h-[720px] overflow-y-auto pr-2 pb-2 scrollbar-thin scrollbar-thumb-gray-300 scrollbar-track-transparent"
       >
         {currentProducts.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
             {currentProducts.map((item) => (
               <ProductCard key={item.id} item={item} />
             ))}
