@@ -16,12 +16,12 @@ const Profile = () => {
   const { user, setUser, logOut } = useAuthInfo();
   const [loading, setLoading] = useState(false);
   const [updateSuccess, setUpdateSuccess] = useState("");
+  const [activeTab, setActiveTab] = useState("overview");
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
   const isCompany = user?.type === "Company";
 
-  // Redux Selectors
   const { activeListingsCount, ordersCount } = useSelector(
     (state) => state.userStats,
   );
@@ -29,7 +29,6 @@ const Profile = () => {
     (state) => state.listings,
   );
 
-  // Filter current user's advertisements / listings
   const userListings = allListings.filter(
     (item) => item.sellerId === user?.id || item.userId === user?.id,
   );
@@ -40,14 +39,12 @@ const Profile = () => {
     setValue,
     watch,
     reset,
-   
     formState: { errors },
   } = useForm();
 
   useEffect(() => {
     if (user?.id) {
       dispatch(fetchUserStats(user.id));
-      dispatch(fetchListings());
       dispatch(fetchListings());
 
       setValue("name", user.name || "");
@@ -58,9 +55,6 @@ const Profile = () => {
         "licenseOrNid",
         isCompany ? user.tradeLicenseNo || "" : user.nidNo || "",
       );
-      setValue("currentPassword", "");
-      setValue("newPassword", "");
-      setValue("confirmNewPassword", "");
       setValue("currentPassword", "");
       setValue("newPassword", "");
       setValue("confirmNewPassword", "");
@@ -117,11 +111,9 @@ const Profile = () => {
         action: "EDIT",
         target: "users",
         payload: updatePayload,
-        payload: updatePayload,
       });
 
       if (updatedUserResponse) {
-        
         const newUserData = {
           ...user,
           ...updatePayload,
@@ -152,7 +144,6 @@ const Profile = () => {
     navigate("/add-advertisement");
   };
 
-
   const handleDeleteListing = async (id) => {
     try {
       await dispatch(deleteListingThunk(id)).unwrap();
@@ -162,50 +153,89 @@ const Profile = () => {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-[#f7f6f2] font-sans text-gray-900 p-6 md:p-12">
-      <div className="max-w-6xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
-            {t("profilePage.title")}
-          </h1>
-          <p className="text-gray-500 text-sm mt-1">
-            {t("profilePage.subtitle")}
-          </p>
-        </div>
+  const showAbout = activeTab === "overview" || activeTab === "about";
+  const showListings = activeTab === "overview" || activeTab === "listings";
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-4">
-            <ProfileInfo
-              user={user}
-              activeListingsCount={activeListingsCount}
-              ordersCount={ordersCount}
-              handleLogout={handleLogout}
-            />
+  return (
+    <div className="min-h-screen bg-[#f0f2f5] font-sans text-gray-900 pb-12">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-2 sm:pt-4">
+        {/* Facebook-style Cover + Profile Header + Tabs */}
+        <ProfileInfo
+          user={user}
+          activeListingsCount={activeListingsCount}
+          ordersCount={ordersCount}
+          handleLogout={handleLogout}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+        />
+
+        {/* Two-Column Facebook Body Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Intro Card (4 cols) */}
+          <div className="lg:col-span-4 space-y-5">
+            <div className="bg-white rounded-xl border border-gray-200/90 p-5 shadow-sm">
+              <h3 className="text-lg font-bold text-gray-900 mb-3">Intro</h3>
+              <div className="space-y-2.5 text-sm text-gray-700">
+                <div className="flex justify-between py-1 border-b border-gray-100">
+                  <span className="text-gray-500">Account Type</span>
+                  <span className="font-semibold text-gray-900">
+                    {isCompany
+                      ? t("profilePage.info.company")
+                      : t("profilePage.info.individual")}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-gray-100">
+                  <span className="text-gray-500">
+                    {t("profilePage.info.activeListings")}
+                  </span>
+                  <span className="font-semibold text-gray-900">
+                    {activeListingsCount}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-gray-100">
+                  <span className="text-gray-500">
+                    {t("profilePage.info.orders")}
+                  </span>
+                  <span className="font-semibold text-gray-900">
+                    {ordersCount}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span className="text-gray-500">
+                    {t("profilePage.info.memberSince")}
+                  </span>
+                  <span className="font-semibold text-gray-900">
+                    {user?.createdAt ? String(user.createdAt).split("T")[0] : "[date]"}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="lg:col-span-8 space-y-8">
-            <AccountDetails
-              isCompany={isCompany}
-              register={register}
-              handleSubmit={handleSubmit}
-              onSubmit={onSubmit}
-              errors={errors}
-              loading={loading}
-              updateSuccess={updateSuccess}
-              reset={handleResetForm}
-              watch={watch}
-              
-              
-            />
+          {/* Right Main Feed / Details Column (8 cols) */}
+          <div className="lg:col-span-8 space-y-5">
+            {showAbout && (
+              <AccountDetails
+                isCompany={isCompany}
+                register={register}
+                handleSubmit={handleSubmit}
+                onSubmit={onSubmit}
+                errors={errors}
+                loading={loading}
+                updateSuccess={updateSuccess}
+                reset={handleResetForm}
+                watch={watch}
+              />
+            )}
 
-            <MyProjects
-              projects={userListings}
-              loading={listingsLoading}
-              onAddProject={handleAddProject}
-              onDeleteProject={handleDeleteListing}
-              
-            />
+            {showListings && (
+              <MyProjects
+                projects={userListings}
+                loading={listingsLoading}
+                onAddProject={handleAddProject}
+                onDeleteProject={handleDeleteListing}
+              />
+            )}
           </div>
         </div>
       </div>

@@ -114,7 +114,7 @@ const SearchPage = () => {
             {t("searchPage.heading")}
           </h1>
           {!loading && (
-            <span className="text-xs font-semibold text-gray-600 bg-white px-3 py-1.5 rounded-full border border-gray-200">
+            <span className="text-xs font-semibold text-purple-800 bg-white px-3 py-1.5 rounded-full border border-purple-600">
               {isBangla
                 ? `মোট ${totalCount}টি পণ্যের মধ্যে ${products.length}টি দেখানো হচ্ছে`
                 : `Showing ${products.length} of ${totalCount} products`}

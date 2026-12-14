@@ -1,82 +1,28 @@
-import React, { useEffect, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import { fetchListings } from "../Feature/listingSlice";
-import { handleApiAction } from "../Utils/ApiHandler";
-import useAuthInfo from "../Hook/useAuthInfo";
+import useDashboardAnalytics from "../Hook/useDashboardAnalytics";
 import DashboardStats from "../Component/Dashboard/DashboardStats";
+import DashboardPieChart from "../Component/Dashboard/DashboardPieChart";
+import DashboardBarChart from "../Component/Dashboard/DashboardBarChart";
 import DashboardAdvertisements from "../Component/Dashboard/DashboardAdvertisements";
 import DashboardRecentOrders from "../Component/Dashboard/DashboardRecentOrders";
 
 const DashboardPage = () => {
   const { t } = useTranslation();
-  const dispatch = useDispatch();
-  const { user } = useAuthInfo();
-  const { items: allListings, loading: listingsLoading } = useSelector(
-    (state) => state.listings
-  );
 
-  const [orders, setOrders] = useState([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
+  const {
+    myListings,
+    myOrders,
+    activeAdsCount,
+    awaitingAdvanceCount,
+    underReviewCount,
+    pieChartData,
+    barChartData,
+    listingsLoading,
+    ordersLoading,
+  } = useDashboardAnalytics();
 
-  // Listings এবং Orders ফেচ করা
-  useEffect(() => {
-    dispatch(fetchListings());
-
-    const loadOrders = async () => {
-      setOrdersLoading(true);
-      try {
-        const data = await handleApiAction({ action: "GET", target: "orders" });
-        setOrders(Array.isArray(data) ? data : []);
-      } catch (err) {
-        console.error("Failed to fetch orders:", err);
-      } finally {
-        setOrdersLoading(false);
-      }
-    };
-
-    loadOrders();
-  }, [dispatch]);
-
-  // লগইন করা ইউজারের বিজ্ঞাপনসমূহ ফিল্টার
-  const myListings = allListings.filter(
-    (item) => String(item.sellerId) === String(user?.id)
-  );
-
-  // লগইন করা ইউজারের অর্ডারসমূহ (Buyer অথবা Seller হিসেবে)
-  const myOrders = orders
-    .filter(
-      (order) =>
-        String(order.buyerId) === String(user?.id) ||
-        String(order.sellerId) === String(user?.id)
-    )
-    .map((order) => {
-      const matchedListing = allListings.find(
-        (l) => String(l.id) === String(order.listingId)
-      );
-      return {
-        ...order,
-        materialTitle:
-          matchedListing?.title || t("dashboard.defaultMaterialTitle"),
-        unit: matchedListing?.unit || t("dashboard.defaultUnit"),
-      };
-    });
-
-  // Dynamic Stats Counts
-  const activeAdsCount = myListings.filter(
-    (item) => item.status?.toLowerCase() === "available"
-  ).length;
-
-  const underReviewCount = myListings.filter((item) => {
-    const st = item.status?.toLowerCase();
-    return st === "pending" || st === "under review";
-  }).length;
-
-  const awaitingAdvanceCount = myOrders.filter(
-    (order) =>
-      order.orderStatus?.toLowerCase() === "pending advance" ||
-      order.paymentStatus?.toLowerCase() === "pending"
-  ).length;
+  const isLoading = listingsLoading || ordersLoading;
 
   return (
     <div className="min-h-screen bg-[#f7f6f2] font-sans text-gray-900 p-6 md:p-10">
@@ -97,6 +43,12 @@ const DashboardPage = () => {
           awaitingAdvanceCount={awaitingAdvanceCount}
           underReviewCount={underReviewCount}
         />
+
+        {/* 2-Column Charts Grid: Pie Chart + Bar Chart */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6 items-stretch">
+          <DashboardPieChart data={pieChartData} loading={isLoading} />
+          <DashboardBarChart data={barChartData} loading={isLoading} />
+        </div>
 
         {/* Bottom 2-Column Grid: My Advertisements + Recent Orders */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">

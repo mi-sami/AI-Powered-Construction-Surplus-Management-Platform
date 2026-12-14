@@ -14,18 +14,24 @@ const AddNewAdvertisement = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-const [imageUrl, setImageUrl] = useState([]);
+  const [imageUrl, setImageUrl] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const {
     register,
     handleSubmit,
+    setValue,
+    watch,
     formState: { errors },
   } = useForm({
     defaultValues: {
       category: "Tiles",
       unit: "sqft",
       condition: "Unused",
+      location: "",
+      shortLocation: "",
+      locationLat: null,
+      locationLng: null,
     },
   });
 
@@ -33,12 +39,21 @@ const [imageUrl, setImageUrl] = useState([]);
     setLoading(true);
     const newAdvertisement = {
       ...data,
+      shortLocation: data.shortLocation || data.location || "",
+      locationLat:
+        data.locationLat !== null && data.locationLat !== ""
+          ? Number(data.locationLat)
+          : null,
+      locationLng:
+        data.locationLng !== null && data.locationLng !== ""
+          ? Number(data.locationLng)
+          : null,
       sellerId: user?.id || "u1",
-      sellerName: user?.name || "Verified Seller", // প্রোডাক্ট ডিটেইলস পেজে সেলারের নাম দেখানোর জন্য
-      sellerPhone: user?.whatsappPhone || user?.phone || "", // অ্যাকাউন্ট থেকে দেওয়া WhatsApp নম্বর
+      sellerName: user?.name || "Verified Seller",
+      sellerPhone: user?.whatsappPhone || user?.phone || "",
       image: imageUrl || "https://via.placeholder.com/400x300?text=Material+Photo",
       currency: "BDT",
-      status: "pending", // সরাসরি 'available' না হয়ে অ্যাডমিন অ্যাপ্রুভালের জন্য 'pending' থাকবে
+      status: "pending",
       isSuspicious: false,
       createdAt: new Date().toISOString().split("T")[0],
     };
@@ -46,7 +61,7 @@ const [imageUrl, setImageUrl] = useState([]);
     try {
       await dispatch(addListingThunk(newAdvertisement)).unwrap();
       alert(t("addAdPage.submitSuccess"));
-      navigate("/profile"); // Navigate back to profile/my-advertisements
+      navigate("/profile");
     } catch (error) {
       console.error("Failed to submit advertisement:", error);
       alert(t("addAdPage.submitError"));
@@ -62,7 +77,6 @@ const [imageUrl, setImageUrl] = useState([]);
   return (
     <div className="min-h-screen bg-[#f7f6f2] font-sans text-gray-900 p-6 md:p-12">
       <div className="max-w-6xl mx-auto">
-        {/* Page Title */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">
             {t("addAdPage.title")}
@@ -72,24 +86,23 @@ const [imageUrl, setImageUrl] = useState([]);
           </p>
         </div>
 
-        {/* Main Form Area */}
         <form onSubmit={handleSubmit(onSubmit)}>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left Column: Photo Upload Component */}
             <div className="lg:col-span-5">
               <MaterialPhotoUpload
-  onImageSelect={(urls) => setImageUrl(urls)}
-  previewUrl={imageUrl}
-/>
+                onImageSelect={(urls) => setImageUrl(urls)}
+                previewUrl={imageUrl}
+              />
             </div>
 
-            {/* Right Column: Product Details Form Component */}
             <div className="lg:col-span-7">
               <ProductDetailsForm
                 register={register}
                 errors={errors}
                 loading={loading}
                 onSaveDraft={handleSaveDraft}
+                setValue={setValue}
+                watch={watch}
               />
             </div>
           </div>
